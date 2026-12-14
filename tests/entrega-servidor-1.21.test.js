@@ -64,6 +64,7 @@ test('409 (venda ainda não chegou) e rede: fica pendente; 400: para de tentar',
   assert.equal(status(sql, 'e2').sync_status, 'erro')
   assert.equal(es.desfecho({ ok: false, motivo: 'rede' }).status, 'pending')
   assert.equal(es.desfecho({ ok: false, status: 503 }).status, 'pending')
+  assert.equal(es.desfecho({ ok: false, status: 404 }).status, 'pending')
 })
 
 test('entrega antiga (antes da 1.21) acha a venda pelo número, e as velhas demais ficam de fora', async () => {

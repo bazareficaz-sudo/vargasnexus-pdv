@@ -42,7 +42,8 @@ function montarCorpo(entrega, vendaRemoteId) {
 function desfecho(r) {
   if (r && r.ok) return { status: 'synced', aviso: textoDoAviso(r.dados && r.dados.aviso) };
   // Venda ainda não chegou, rede, token renovando: tentar de novo depois.
-  if (!r || r.motivo === 'rede' || r.status === 409 || !r.status || r.status >= 500) return { status: 'pending' };
+  // 404: servidor ainda sem a rota (publicação em andamento) — não desistir.
+  if (!r || r.motivo === 'rede' || r.status === 409 || r.status === 404 || !r.status || r.status >= 500) return { status: 'pending' };
   // 4xx de verdade (payload inválido, terminal recusado): repetir não muda.
   return { status: 'erro', aviso: String(r.erro || r.motivo || 'recusado').slice(0, 300) };
 }
