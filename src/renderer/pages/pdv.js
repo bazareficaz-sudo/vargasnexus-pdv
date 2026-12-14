@@ -65,6 +65,11 @@ const PDV = (() => {
   // desconto. Entao o preco promocional so entra depois que alguem ESCOLHEU
   // a forma — nao por um valor inicial de variavel.
   let formaEscolhida = false;
+  // "COBRAR PRECO NORMAL NESTA VENDA" (1.23) — igual ao PDV web. O vendedor
+  // tira a promocao so desta venda, mesmo no Dinheiro/PIX (ex.: venda com
+  // entrega). Todo item vai ao preco de tabela, em qualquer forma. Volta a
+  // desligado na venda seguinte.
+  let semPromocao = false;
 
   // ─── Render ────────────────────────────────────────────────────
   function render() {
@@ -1082,6 +1087,7 @@ const PDV = (() => {
     payMethod = 'dinheiro';
     // Carrinho novo, ninguem disse ainda como paga: volta a cobrar o cheio.
     formaEscolhida = false;
+    semPromocao = false;
     payParcelas = 1;
     payComposicao = [];
     valorPago = 0;
@@ -1110,6 +1116,7 @@ const PDV = (() => {
       // Guardado junto com a forma: sem ele, o atendimento que voltasse do
       // espera nao saberia se o preco do carrinho ja e o da forma escolhida.
       formaEscolhida,
+      semPromocao,
       valorPago, modoEdicao,
       observacao: pedidoObservacao,
       desconto: getDesconto(),
@@ -1168,6 +1175,7 @@ const PDV = (() => {
     // volta como parou: cobrando o cheio, ate alguem escolher a forma. Herdar
     // `true` aqui devolveria o atendimento ja com o desconto dado.
     formaEscolhida = v.formaEscolhida === true;
+    semPromocao = v.semPromocao === true;
     // Venda em espera guardada antes deste campo volta como a vista, que é o
     // que ela era: o PDV nao tinha como registrar outra coisa.
     payParcelas = v.payParcelas || 1;
@@ -1222,7 +1230,7 @@ const PDV = (() => {
         ${!item.devolucao ? `onclick="PDV.abrirEditarItem('${item.produto_id}')" style="cursor:pointer" title="Clique para editar quantidade, preço e desconto"` : ''}>
         <div class="cart-emoji">${item.emoji}</div>
         <div class="cart-info">
-          <div class="cart-name">${item.produto_nome}${item.devolucao ? ' <span style="color:var(--red);font-size:10px">DEV</span>' : ''}${item.em_promocao && !item.preco_manual ? ' <span style="color:var(--accent);font-size:10px">🏷️ PROMOÇÃO</span>' : ''}${item.devolucao ? '' : _seloIncentivo(item.produto_remote_id)}</div>
+          <div class="cart-name">${item.produto_nome}${item.devolucao ? ' <span style="color:var(--red);font-size:10px">DEV</span>' : ''}${item.em_promocao && !item.preco_manual && !semPromocao ? ' <span style="color:var(--accent);font-size:10px">🏷️ PROMOÇÃO</span>' : ''}${item.devolucao ? '' : _seloIncentivo(item.produto_remote_id)}</div>
           <div class="cart-unit">R$ ${fmtMoney(item.preco_unitario)} × ${item.quantidade}</div>
         </div>
         <div class="cart-qty">
@@ -1829,12 +1837,30 @@ ${podeDesconto ? `
    * quatro lugares e onde uma regra comeca a divergir de si mesma.
    */
   function _promoValeAgora() {
-    return formaEscolhida && _formaEhAvista(payMethod);
+    return !semPromocao && formaEscolhida && _formaEhAvista(payMethod);
+  }
+
+  /** O carrinho tem item em promocao (com ou sem a promocao ligada). */
+  function _temPromoNoCarrinho() {
+    return cart.some(i => !i.devolucao && i.em_promocao && !i.preco_manual && i.preco_promocional != null);
   }
 
   /** O carrinho tem item em promocao que ainda pode mudar de preco. */
   function _temItemEmPromocao() {
-    return cart.some(i => !i.devolucao && i.em_promocao && !i.preco_manual && i.preco_promocional != null);
+    return !semPromocao && _temPromoNoCarrinho();
+  }
+
+  /**
+   * Liga/desliga "cobrar preco normal nesta venda" e reprecifica o carrinho
+   * na hora. Com o pagamento aberto, ele e redesenhado com o total novo (e,
+   * ao desligar sem forma escolhida, volta a pedir a forma).
+   */
+  function _alternarSemPromocao(ligar, reabrirPagamento = false) {
+    semPromocao = !!ligar;
+    _aplicarPrecoPorFormaPagamento();
+    renderCart();
+    updateTotals();
+    if (reabrirPagamento) abrirPagamento();
   }
 
   // Rótulo curto pro resumo de promoção na lateral (ex: "Din/Pix")
@@ -1873,7 +1899,7 @@ ${podeDesconto ? `
     let totalAvista = 0, totalCartao = 0, temPromo = false;
     for (const item of cart) {
       if (item.devolucao) continue;
-      const elegivel = item.em_promocao && !item.preco_manual && item.preco_promocional != null;
+      const elegivel = !semPromocao && item.em_promocao && !item.preco_manual && item.preco_promocional != null;
       if (elegivel) temPromo = true;
       totalAvista += item.quantidade * (elegivel ? item.preco_promocional : item.preco_unitario);
       totalCartao += item.quantidade * (elegivel ? item.preco_tabela : item.preco_unitario);
@@ -1937,6 +1963,14 @@ ${podeDesconto ? `
             <span style="color:var(--text2)">${_labelFormasAvista()}</span>
             <strong style="color:var(--green);font-size:17px">R$ ${fmtMoney(totalAvista)}</strong>
           </div>`;
+      } else if (semPromocao && _temPromoNoCarrinho() && !negativo) {
+        elPromoResumo.style.display = 'block';
+        elPromoResumo.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <span style="font-weight:700;color:#b45309">🏷️ Sem promoção nesta venda</span>
+            <button class="btn btn-ghost btn-sm" onclick="PDV._alternarSemPromocao(false)" title="Voltar a aplicar a promoção">✕ Desfazer</button>
+          </div>
+          <div style="color:var(--text3)">Todos os itens no preço normal, em qualquer forma de pagamento.</div>`;
       } else {
         elPromoResumo.style.display = 'none';
       }
@@ -2012,6 +2046,16 @@ ${podeDesconto ? `
   ${exigirEscolha ? `<div style="font-size:12px;color:var(--accent);font-weight:600;margin-top:6px">
     🏷️ Tem item em promoção — escolha a forma para ver o valor final</div>` : ''}
 </div>
+${_temPromoNoCarrinho() ? `
+<label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;user-select:none;border:1px solid ${semPromocao ? '#fcd34d' : 'var(--border)'};background:${semPromocao ? '#fffbeb' : 'var(--bg3)'};border-radius:8px;padding:10px 12px;margin-bottom:12px">
+  <input type="checkbox" id="modal-sem-promocao" ${semPromocao ? 'checked' : ''} onchange="PDV._alternarSemPromocao(this.checked, true)" style="margin-top:2px;width:16px;height:16px;accent-color:#d97706">
+  <span style="font-size:12px;line-height:1.4">
+    <b style="display:block;color:var(--text)">Cobrar preço normal nesta venda (sem promoção)</b>
+    <span style="color:${semPromocao ? '#92400e' : 'var(--text3)'}">${semPromocao
+      ? 'Promoção desligada: todos os itens no preço normal, em qualquer forma de pagamento.'
+      : 'Ex.: venda com entrega. Vale só para esta venda.'}</span>
+  </span>
+</label>` : ''}
 ${selectedClient && creditoClienteDisponivel > 0 ? `
 <div style="display:flex;align-items:center;gap:10px;background:var(--bg3);border:1px solid var(--green);border-radius:8px;padding:10px 12px;margin-bottom:12px">
   <span style="font-size:20px">🎫</span>
@@ -3501,6 +3545,7 @@ ${selectedClient && creditoClienteDisponivel > 0 ? `
     // com ela. Reabrir cobrando o cheio mudaria o preco de uma venda que o
     // cliente ja pagou.
     formaEscolhida = true;
+    semPromocao = false;
     // A venda que volta para edicao nao traz parcela: o servidor nao a
     // devolve neste caminho. Reabrir em 1 e deixar o operador reinformar é
     // melhor que herdar um numero que pode nao ser o daquela venda.
@@ -3718,5 +3763,5 @@ ${selectedClient && creditoClienteDisponivel > 0 ? `
     salvarComoOrcamento, carregarDoOrcamento,
     colocarEmEspera, retomarEspera, descartarEspera,
     abrirObservacao, _salvarObservacao, abrirCatalogo, _catalogoAqui, _catalogoNoCliente,
-    abrirIncentivos, _adicionarIncentivo };
+    abrirIncentivos, _adicionarIncentivo, _alternarSemPromocao };
 })();

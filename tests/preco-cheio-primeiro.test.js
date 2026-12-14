@@ -40,9 +40,9 @@ function extrair(assinatura) {
 
 /** Monta um PDV de bolso com so o que a regra de preco precisa. */
 function pdv({ cart = [], payMethod = 'dinheiro', formaEscolhida = false,
-               formasAvista = ['pix', 'dinheiro'], desconto = 0 } = {}) {
+               formasAvista = ['pix', 'dinheiro'], desconto = 0, semPromocao = false } = {}) {
   const ctx = {
-    cart, payMethod, formaEscolhida, formasAvista,
+    cart, payMethod, formaEscolhida, formasAvista, semPromocao,
     getDesconto: () => desconto,
     Math,
   };
@@ -50,6 +50,7 @@ function pdv({ cart = [], payMethod = 'dinheiro', formaEscolhida = false,
   for (const fn of [
     'function _formaEhAvista(',
     'function _promoValeAgora(',
+    'function _temPromoNoCarrinho(',
     'function _temItemEmPromocao(',
     'function _aplicarPrecoPorFormaPagamento(',
     'function calcularTotaisPromocao(',
@@ -221,7 +222,7 @@ describe('os estados herdados', () => {
     // Ele parou ANTES do pagamento. Voltar com `true` entregaria o desconto
     // de um cliente que nunca disse como paga.
     assert.match(FONTE, /formaEscolhida = v\.formaEscolhida === true/);
-    assert.match(FONTE, /formaEscolhida,\s*\n\s*valorPago, modoEdicao,/);
+    assert.match(FONTE, /formaEscolhida,\s*\n\s*semPromocao,\s*\n\s*valorPago, modoEdicao,/);
   });
 
   test('venda ja paga que volta para edicao mantem a forma dela', () => {

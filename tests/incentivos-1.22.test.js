@@ -54,7 +54,7 @@ test('pdv.js: estrela na busca e no carrinho, aba, total e aviso pós-venda', ()
   assert.match(s, /id="pdv-incentivo-total"/);
   assert.match(s, /_atualizarIncentivoTotal\(\);/);
   assert.match(s, /adicionarSugestao\(produtoId, 'incentivo'\)/);
-  assert.match(s, /abrirIncentivos, _adicionarIncentivo \}/);
+  assert.match(s, /abrirIncentivos, _adicionarIncentivo[,} ]/);
   // O aviso do ganho é calculado antes de o carrinho ser limpo.
   const iGanho = s.indexOf('const ganhoIncentivo');
   const iLimpa = s.indexOf('clearCart();', iGanho);
