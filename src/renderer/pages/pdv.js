@@ -953,37 +953,63 @@ const PDV = (() => {
     // O que dá para vender daqui: só o que este caixa tem no catálogo.
     const locais = await window.pdv.produtos.porRemoteIds(lista.map(i => i.produto_id)).catch(() => []);
     const porRemote = new Map((locais || []).map(p => [p.remote_id, p]));
-    const linhas = lista.map(i => {
+    const esc = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const fmtQtd = (n) => Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+
+    const cards = lista.map(i => {
       const p = porRemote.get(i.produto_id);
       const estoque = Number(p?.estoque ?? i.estoque ?? 0);
       const preco = Number(p?.preco_venda ?? i.preco_venda ?? 0);
-      return `<tr style="border-bottom:1px solid var(--border)">
-        <td style="padding:6px 8px;font-family:monospace;font-size:11px;color:var(--text3)">${i.sku || ''}</td>
-        <td style="padding:6px 8px">
-          <div style="font-size:13px">${p?.nome || i.nome}</div>
-          <div style="font-size:11px;color:var(--text3)">R$ ${fmtMoney(preco)} · <span style="color:${estoque > 0 ? 'var(--green)' : 'var(--red)'}">${estoque} em estoque</span>${i.valido_ate ? ' · até ' + i.valido_ate.split('-').reverse().join('/') : ''}${i.so_vendedores ? ' · só alguns vendedores' : ''}</div>
-        </td>
-        <td style="padding:6px 8px;text-align:right;white-space:nowrap;font-weight:700;color:#b45309">${Incentivos.rotulo(i)}${i.tipo === 'fixo_unidade' ? '<span style="font-size:10px;font-weight:400">/un</span>' : ''}</td>
-        <td style="padding:6px 8px;text-align:right">${p ? `<button class="btn btn-primary btn-sm" onclick="PDV._adicionarIncentivo('${p.id}')">+ Adicionar</button>` : '<span style="font-size:10px;color:var(--text3)">fora deste caixa</span>'}</td>
-      </tr>`;
+      const valor = Incentivos.rotulo(i).replace(/^\+/, '');
+      const meta = [
+        i.sku ? `<span style="font-family:monospace">${esc(i.sku)}</span>` : '',
+        `R$ ${fmtMoney(preco)}`,
+        `<span style="color:${estoque > 0 ? 'var(--green)' : 'var(--red)'};font-weight:600">${estoque > 0 ? fmtQtd(estoque) + ' em estoque' : 'sem estoque'}</span>`,
+        i.valido_ate ? `até ${i.valido_ate.split('-').reverse().join('/')}` : '',
+      ].filter(Boolean).join('<span style="opacity:.5"> · </span>');
+      const plano = i.plano_nome
+        ? `<span style="display:inline-block;margin-top:4px;font-size:10px;padding:1px 6px;border-radius:4px;background:var(--bg3);color:var(--text3)">${esc(i.plano_nome)}${i.so_vendedores ? ' · só participantes' : ''}</span>`
+        : '';
+      return `
+<div class="inc-card" data-busca="${esc(((p?.nome || i.nome) + ' ' + (i.sku || '')).toLowerCase())}"
+  style="display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg2)">
+  <div style="flex:1;min-width:0">
+    <div style="font-size:13px;font-weight:600;line-height:1.3;color:var(--text)">${esc(p?.nome || i.nome)}</div>
+    <div style="font-size:11px;color:var(--text3);margin-top:2px">${meta}</div>
+    ${plano}
+  </div>
+  <div style="text-align:center;flex-shrink:0;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:4px 10px;min-width:84px">
+    <div style="font-size:15px;font-weight:800;color:#b45309;white-space:nowrap">⭐ ${valor}</div>
+    <div style="font-size:10px;color:#92400e">${i.tipo === 'fixo_unidade' ? 'por unidade' : 'do valor do item'}</div>
+  </div>
+  <div style="flex-shrink:0;width:104px;text-align:right">${p
+    ? `<button class="btn btn-primary btn-sm" style="width:100%" onclick="PDV._adicionarIncentivo('${p.id}')">+ Adicionar</button>`
+    : '<span style="font-size:10px;color:var(--text3)">fora deste caixa</span>'}</div>
+</div>`;
     }).join('');
+
     const medalhas = ['🥇', '🥈', '🥉'];
     const placar = _placarIncentivos.length
-      ? _placarIncentivos.map((p, k) => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-bottom:4px">
-          <span>${medalhas[k] || (k + 1) + 'º'} ${p.vendedor_nome}</span><strong style="color:#b45309">${Incentivos.brl(p.total)}</strong></div>`).join('')
-      : '<div style="font-size:12px;color:var(--text3)">Ninguém pontuou ainda este mês. A primeira venda com ⭐ abre o placar.</div>';
+      ? _placarIncentivos.map((p, k) => `
+<span style="display:inline-flex;align-items:center;gap:6px;background:var(--bg2);border:1px solid #fde68a;border-radius:999px;padding:3px 10px;font-size:12px;white-space:nowrap">
+  ${medalhas[k] || (k + 1) + 'º'} ${esc(p.vendedor_nome)} <strong style="color:#b45309">${Incentivos.brl(p.total)}</strong>
+</span>`).join('')
+      : '<span style="font-size:12px;color:var(--text3)">Ninguém pontuou ainda este mês. A primeira venda com ⭐ abre o placar.</span>';
+
     Modal.open(`
-<p style="font-size:12px;color:var(--text2);margin:0 0 10px">Vendendo estes produtos você ganha o valor indicado. Vale a venda concluída com o seu código.</p>
-<div style="display:grid;grid-template-columns:1fr 200px;gap:12px;align-items:start">
-  <div style="max-height:55vh;overflow:auto;border:1px solid var(--border);border-radius:8px">
-    <table style="width:100%;border-collapse:collapse">${linhas}</table>
-  </div>
-  <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px">
-    <div style="font-size:11px;font-weight:700;color:#92400e;margin-bottom:8px">🏆 PLACAR DO MÊS</div>
-    ${placar}
-  </div>
+<p style="font-size:12px;color:var(--text2);margin:0 0 12px">Vendendo estes produtos você ganha o valor indicado. Vale a venda concluída com o seu código.</p>
+<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 12px;margin-bottom:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+  <span style="font-size:11px;font-weight:700;color:#92400e;margin-right:4px">🏆 PLACAR DO MÊS</span>
+  ${placar}
 </div>
+${lista.length > 6 ? `<input class="input" id="inc-filtro" placeholder="Filtrar por nome ou código…" style="margin-bottom:10px"
+  oninput="document.querySelectorAll('.inc-card').forEach(c => { c.style.display = c.dataset.busca.includes(this.value.trim().toLowerCase()) ? 'flex' : 'none' })">` : ''}
+<div style="display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow-y:auto;padding-right:2px">${cards}</div>
 <div class="modal-actions"><button class="btn btn-ghost" onclick="Modal.close()">Fechar</button></div>`, '⭐ Incentivos ao vendedor');
+    // Esta janela precisa de mais largura que o padrão (560px) para o nome
+    // do produto caber numa linha. O próximo Modal.open recria o elemento.
+    const caixa = document.querySelector('#modal-container .modal');
+    if (caixa) { caixa.style.width = 'min(720px, 94vw)'; caixa.style.maxWidth = 'none'; }
   }
 
   async function _adicionarIncentivo(produtoId) {
