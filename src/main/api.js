@@ -2144,6 +2144,30 @@ async function buscarCompreJunto(remoteIds, limite = 6) {
   return Array.isArray(r.dados?.sugestoes) ? r.dados.sugestoes : [];
 }
 
+// ─── Incentivos ao vendedor (1.22) ────────────────────────────────────
+// A ⭐ do PDV: o que rende ao vendedor hoje e o placar do mês. Leitura de
+// conselho — sem resposta (offline, servidor sem o motor), o PDV segue sem
+// estrela e sem travar nada.
+const INCENTIVOS_TIMEOUT_MS = 8000;
+
+async function buscarIncentivos() {
+  const terminal = require('./terminal');
+  let encerrou = false;
+  const prazo = new Promise(resolve => setTimeout(() => { encerrou = true; resolve(null); }, INCENTIVOS_TIMEOUT_MS));
+  const pedido = terminal.chamarProtegida('/api/pdv/incentivos', null, { metodo: 'GET' })
+    .catch(err => ({ ok: false, motivo: 'rede', erro: err.message }));
+  const r = await Promise.race([pedido, prazo]);
+  if (encerrou || !r) return null;
+  if (!r.ok) {
+    if (r.motivo !== 'sem_identidade') console.warn(`[INCENTIVOS] ${r.motivo}: ${r.erro}`);
+    return null;
+  }
+  return {
+    incentivos: Array.isArray(r.dados?.incentivos) ? r.dados.incentivos : [],
+    placar: Array.isArray(r.dados?.placar) ? r.dados.placar : [],
+  };
+}
+
 // ─── Autenticação PDV ─────────────────────────────────────────────────
 
 async function autenticarPDV(login, senha) {
@@ -2260,6 +2284,7 @@ module.exports = {
   buscarUrlImpressao,
   buscarMensagemCupomDaEmpresa,
   buscarCompreJunto,
+  buscarIncentivos,
   buscarPoliticaSaude,
   autenticarPDV,
 

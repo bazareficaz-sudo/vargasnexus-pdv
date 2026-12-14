@@ -15,6 +15,10 @@ const PDV = (() => {
   let payComposicao = [];
   let valorPago = 0;
   let vendedorAtual = null; // { id, codigo, nome, comissao }
+  // ⭐ Incentivos ao vendedor (1.22): produto (id do servidor) → incentivo.
+  let _incentivos = new Map();
+  let _placarIncentivos = [];
+  let _timerIncentivos = null;
   let dadosEntrega = null;  // preenchido na etapa "Agendar Entrega"
   let modoEdicao = null;    // { vendaId, numero, remote_id } — null = venda nova
   // FASE 0.6C.6A — de qual orçamento este carrinho veio, e de que revisão.
@@ -172,6 +176,7 @@ const PDV = (() => {
         <span>TOTAL</span>
         <span id="pdv-total" class="text-accent font-syne">R$ 0,00</span>
       </div>
+      <div id="pdv-incentivo-total" style="display:none;margin-top:6px;font-size:12px;font-weight:600;color:#b45309;text-align:right"></div>
       <div id="pdv-promo-resumo" style="display:none;margin-top:8px;padding:8px 10px;background:var(--accent-bg);border:1px solid var(--border2);border-radius:8px;font-size:11px;line-height:1.6"></div>
     </div>
 
@@ -220,6 +225,9 @@ const PDV = (() => {
       </button>
       <button class="btn btn-ghost pdv-action-btn" id="btn-catalogo" onclick="PDV.abrirCatalogo()" title="Catálogo visual: o cliente aponta a peça no desenho">
         <span class="pdv-action-icon-el">🧩</span><span class="pdv-action-label">Catálogo</span>
+      </button>
+      <button class="btn btn-ghost pdv-action-btn" id="btn-incentivos" onclick="PDV.abrirIncentivos()" style="display:none" title="Produtos que rendem incentivo ao vendedor">
+        <span class="pdv-action-icon-el">⭐</span><span class="pdv-action-label">Incentivos</span>
       </button>
     </div>
     <div class="pdv-actions-main">
@@ -464,7 +472,7 @@ const PDV = (() => {
             onclick="${!semEstoque ? `PDV.escolherDaLista(${JSON.stringify(p).replace(/"/g, '&quot;')})` : ''}">
             <td class="si-thumb">${thumbHtml}</td>
             <td class="si-cod">${p.sku || '—'}${p.localizacao ? `<div class="si-local">📍 ${p.localizacao}</div>` : ''}</td>
-            <td><div class="si-nome">${p.emoji ? p.emoji + ' ' : ''}${p.nome}${p.grupo_similar ? ' <span class="si-selo-similar">⇄ tem similares</span>' : ''}</div><div class="si-sub">${p.ean ? 'EAN: ' + p.ean : ''}</div></td>
+            <td><div class="si-nome">${p.emoji ? p.emoji + ' ' : ''}${p.nome}${p.grupo_similar ? ' <span class="si-selo-similar">⇄ tem similares</span>' : ''}${_seloIncentivo(p.remote_id)}</div><div class="si-sub">${p.ean ? 'EAN: ' + p.ean : ''}</div></td>
             <td class="si-marca">${p.marca || '—'}</td>
             <td class="si-estoque" style="white-space:nowrap">${estoqueHtml}${faltaBtn}</td>
             <td class="si-preco">${promocaoVigente(p)
@@ -899,6 +907,85 @@ const PDV = (() => {
   }
 
   // ─── Observação do pedido (impressa no comprovante/orçamento) ────
+  // ─── ⭐ Incentivos ao vendedor (1.22) ─────────────────────────────
+  //
+  // O sistema diz quais produtos rendem algo a quem vende (ficha do produto
+  // ou plano em Comercial → Incentivos). Aqui eles ganham a ⭐ com o valor na
+  // busca e no carrinho, a aba "Incentivos" lista tudo com o placar do mês,
+  // e o total mostra quanto a venda rende. Sem rede, nada muda: sem estrela.
+  async function _carregarIncentivos() {
+    const api = window.pdv.incentivos;
+    if (!api) return;
+    const r = await api.buscar().catch(() => null);
+    if (!r) return;   // offline: mantém o que já tinha
+    _incentivos = Incentivos.mapaDe(r.incentivos);
+    _placarIncentivos = r.placar || [];
+    const btn = document.getElementById('btn-incentivos');
+    if (btn) btn.style.display = _incentivos.size ? '' : 'none';
+    if (cart.length) { renderCart(); updateTotals(); }
+  }
+
+  function _seloIncentivo(remoteId) {
+    const inc = remoteId ? _incentivos.get(remoteId) : null;
+    if (!inc) return '';
+    const titulo = `Incentivo ao vendedor: ${Incentivos.rotulo(inc)}${inc.tipo === 'fixo_unidade' ? ' por unidade' : ' do valor do item'}`
+      + `${inc.plano_nome ? ' · ' + inc.plano_nome : ''}${inc.so_vendedores ? ' · só para alguns vendedores' : ''}`;
+    return ` <span title="${titulo.replace(/"/g, '&quot;')}" style="display:inline-block;font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;white-space:nowrap">⭐ ${Incentivos.rotulo(inc)}</span>`;
+  }
+
+  function _atualizarIncentivoTotal() {
+    const el = document.getElementById('pdv-incentivo-total');
+    if (!el) return;
+    const ganho = _incentivos.size ? Incentivos.ganhoDaVenda(cart, _incentivos, vendedorAtual?.id) : 0;
+    el.style.display = ganho > 0 ? 'block' : 'none';
+    el.textContent = ganho > 0 ? `⭐ +${Incentivos.brl(ganho)} ao vendedor` : '';
+  }
+
+  async function abrirIncentivos() {
+    await _carregarIncentivos();
+    const lista = Incentivos.ordenar([..._incentivos.values()]);
+    if (!lista.length) { Toast.show('Nenhum produto com incentivo agora', 'info'); return; }
+    // O que dá para vender daqui: só o que este caixa tem no catálogo.
+    const locais = await window.pdv.produtos.porRemoteIds(lista.map(i => i.produto_id)).catch(() => []);
+    const porRemote = new Map((locais || []).map(p => [p.remote_id, p]));
+    const linhas = lista.map(i => {
+      const p = porRemote.get(i.produto_id);
+      const estoque = Number(p?.estoque ?? i.estoque ?? 0);
+      const preco = Number(p?.preco_venda ?? i.preco_venda ?? 0);
+      return `<tr style="border-bottom:1px solid var(--border)">
+        <td style="padding:6px 8px;font-family:monospace;font-size:11px;color:var(--text3)">${i.sku || ''}</td>
+        <td style="padding:6px 8px">
+          <div style="font-size:13px">${p?.nome || i.nome}</div>
+          <div style="font-size:11px;color:var(--text3)">R$ ${fmtMoney(preco)} · <span style="color:${estoque > 0 ? 'var(--green)' : 'var(--red)'}">${estoque} em estoque</span>${i.valido_ate ? ' · até ' + i.valido_ate.split('-').reverse().join('/') : ''}${i.so_vendedores ? ' · só alguns vendedores' : ''}</div>
+        </td>
+        <td style="padding:6px 8px;text-align:right;white-space:nowrap;font-weight:700;color:#b45309">${Incentivos.rotulo(i)}${i.tipo === 'fixo_unidade' ? '<span style="font-size:10px;font-weight:400">/un</span>' : ''}</td>
+        <td style="padding:6px 8px;text-align:right">${p ? `<button class="btn btn-primary btn-sm" onclick="PDV._adicionarIncentivo('${p.id}')">+ Adicionar</button>` : '<span style="font-size:10px;color:var(--text3)">fora deste caixa</span>'}</td>
+      </tr>`;
+    }).join('');
+    const medalhas = ['🥇', '🥈', '🥉'];
+    const placar = _placarIncentivos.length
+      ? _placarIncentivos.map((p, k) => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-bottom:4px">
+          <span>${medalhas[k] || (k + 1) + 'º'} ${p.vendedor_nome}</span><strong style="color:#b45309">${Incentivos.brl(p.total)}</strong></div>`).join('')
+      : '<div style="font-size:12px;color:var(--text3)">Ninguém pontuou ainda este mês. A primeira venda com ⭐ abre o placar.</div>';
+    Modal.open(`
+<p style="font-size:12px;color:var(--text2);margin:0 0 10px">Vendendo estes produtos você ganha o valor indicado. Vale a venda concluída com o seu código.</p>
+<div style="display:grid;grid-template-columns:1fr 200px;gap:12px;align-items:start">
+  <div style="max-height:55vh;overflow:auto;border:1px solid var(--border);border-radius:8px">
+    <table style="width:100%;border-collapse:collapse">${linhas}</table>
+  </div>
+  <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px">
+    <div style="font-size:11px;font-weight:700;color:#92400e;margin-bottom:8px">🏆 PLACAR DO MÊS</div>
+    ${placar}
+  </div>
+</div>
+<div class="modal-actions"><button class="btn btn-ghost" onclick="Modal.close()">Fechar</button></div>`, '⭐ Incentivos ao vendedor');
+  }
+
+  async function _adicionarIncentivo(produtoId) {
+    Modal.close();
+    await adicionarSugestao(produtoId, 'incentivo');
+  }
+
   // Catálogo visual (1.20): sem segundo monitor, abre direto a janela no
   // caixa; com ele, pergunta onde mostrar.
   async function abrirCatalogo() {
@@ -1135,7 +1222,7 @@ const PDV = (() => {
         ${!item.devolucao ? `onclick="PDV.abrirEditarItem('${item.produto_id}')" style="cursor:pointer" title="Clique para editar quantidade, preço e desconto"` : ''}>
         <div class="cart-emoji">${item.emoji}</div>
         <div class="cart-info">
-          <div class="cart-name">${item.produto_nome}${item.devolucao ? ' <span style="color:var(--red);font-size:10px">DEV</span>' : ''}${item.em_promocao && !item.preco_manual ? ' <span style="color:var(--accent);font-size:10px">🏷️ PROMOÇÃO</span>' : ''}</div>
+          <div class="cart-name">${item.produto_nome}${item.devolucao ? ' <span style="color:var(--red);font-size:10px">DEV</span>' : ''}${item.em_promocao && !item.preco_manual ? ' <span style="color:var(--accent);font-size:10px">🏷️ PROMOÇÃO</span>' : ''}${item.devolucao ? '' : _seloIncentivo(item.produto_remote_id)}</div>
           <div class="cart-unit">R$ ${fmtMoney(item.preco_unitario)} × ${item.quantidade}</div>
         </div>
         <div class="cart-qty">
@@ -1833,6 +1920,7 @@ ${podeDesconto ? `
     }
     const btnOrc = document.getElementById('btn-orc');
     if (btnOrc) btnOrc.disabled = cart.length === 0;
+    _atualizarIncentivoTotal();
 
     const elPromoResumo = document.getElementById('pdv-promo-resumo');
     if (elPromoResumo) {
@@ -2717,6 +2805,11 @@ ${selectedClient && creditoClienteDisponivel > 0 ? `
         const saldoAntes = creditoClienteDisponivel;
         result = await window.pdv.vendas.registrar(venda);
         Toast.show(`Venda #${result.numero} — ${vendedorAtual?.nome || 'OK'}`, 'success');
+        // ⭐ O vendedor vê na hora o que ganhou com esta venda.
+        const ganhoIncentivo = _incentivos.size ? Incentivos.ganhoDaVenda(cart, _incentivos, vendedorAtual?.id) : 0;
+        if (ganhoIncentivo > 0) {
+          Toast.show(`⭐ ${vendedorAtual?.nome ? vendedorAtual.nome.split(' ')[0] + ', você' : 'Você'} ganhou ${Incentivos.brl(ganhoIncentivo)} de incentivo nesta venda!`, 'success', 6000);
+        }
         if (creditoUsadoVenda > 0) {
           Toast.show(`🎫 R$ ${fmtMoney(creditoUsadoVenda)} pagos com crédito · saldo do cliente: R$ ${fmtMoney(Math.max(0, saldoAntes - creditoUsadoVenda))}`, 'success');
         }
@@ -3582,6 +3675,10 @@ ${selectedClient && creditoClienteDisponivel > 0 ? `
 
   async function init() {
     SaudeVenda.init();
+    // ⭐ Incentivos: agora e a cada 5 minutos (um intervalo só, mesmo com
+    // init chamado de novo ao voltar para a tela).
+    _carregarIncentivos();
+    if (!_timerIncentivos) _timerIncentivos = setInterval(_carregarIncentivos, 5 * 60 * 1000);
     initKeyboard();
     initCursorHide();
     renderClientBar();
@@ -3620,5 +3717,6 @@ ${selectedClient && creditoClienteDisponivel > 0 ? `
     verContaCliente, _receberCredito, _usarCredito,
     salvarComoOrcamento, carregarDoOrcamento,
     colocarEmEspera, retomarEspera, descartarEspera,
-    abrirObservacao, _salvarObservacao, abrirCatalogo, _catalogoAqui, _catalogoNoCliente };
+    abrirObservacao, _salvarObservacao, abrirCatalogo, _catalogoAqui, _catalogoNoCliente,
+    abrirIncentivos, _adicionarIncentivo };
 })();

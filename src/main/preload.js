@@ -38,6 +38,10 @@ contextBridge.exposeInMainWorld('pdv', {
   compreJunto: {
     buscar: (ids, limite) => ipcRenderer.invoke('compreJunto:buscar', ids, limite),
   },
+  // ⭐ Incentivos ao vendedor (1.22)
+  incentivos: {
+    buscar: () => ipcRenderer.invoke('incentivos:buscar'),
+  },
   sugestoes: {
     porCarrinho:  (ids) => ipcRenderer.invoke('sugestoes:porCarrinho', ids),
     porCliente:   (clienteId, ids) => ipcRenderer.invoke('sugestoes:porCliente', clienteId, ids),
