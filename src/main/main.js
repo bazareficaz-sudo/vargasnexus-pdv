@@ -1310,14 +1310,10 @@ ipcMain.handle('entregas:salvar', async (_, entrega) => {
   entrega.terminal_id = entrega.terminal_id || store.get('config.terminal_id') || 'PDV-001';
   entrega.criado_por = entrega.criado_por || usuario?.nome || 'operador';
   const local = db.entregas.salvar(entrega);
-  try {
-    const remote = await api.registrarEntrega(local);
-    if (remote?.id) db.entregas.atualizar(local.id, { remote_id: remote.id, sync_status: 'synced', synced_at: new Date().toISOString() });
-    return { ok: true, id: local.id, remote_id: remote?.id };
-  } catch (err) {
-    console.warn('[ENTREGA] Offline — salvo local:', err.message);
-    return { ok: true, id: local.id, offline: true };
-  }
+  // Sobe para o sistema assim que a venda tiver subido (ver entregaServidor.js).
+  // Se a venda ainda está na fila, a própria fila manda a entrega depois dela.
+  setImmediate(() => sync.enviarEntregas());
+  return { ok: true, id: local.id };
 });
 
 ipcMain.handle('entregas:listar', async (_, filtros) => {
