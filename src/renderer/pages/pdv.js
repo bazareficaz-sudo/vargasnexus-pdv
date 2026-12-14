@@ -218,6 +218,9 @@ const PDV = (() => {
       <button class="btn btn-ghost pdv-action-btn" id="btn-orc" onclick="PDV.salvarComoOrcamento()" disabled title="Salvar como orçamento sem baixar estoque">
         <span class="pdv-action-icon-el">📋</span><span class="pdv-action-label">Orçamento</span>
       </button>
+      <button class="btn btn-ghost pdv-action-btn" id="btn-catalogo" onclick="PDV.abrirCatalogo()" title="Catálogo visual: o cliente aponta a peça no desenho">
+        <span class="pdv-action-icon-el">🧩</span><span class="pdv-action-label">Catálogo</span>
+      </button>
     </div>
     <div class="pdv-actions-main">
       <button class="btn btn-primary btn-lg" id="btn-finalizar" onclick="PDV.finalizarVenda()" disabled>
@@ -896,6 +899,36 @@ const PDV = (() => {
   }
 
   // ─── Observação do pedido (impressa no comprovante/orçamento) ────
+  // Catálogo visual (1.20): sem segundo monitor, abre direto a janela no
+  // caixa; com ele, pergunta onde mostrar.
+  async function abrirCatalogo() {
+    const api = window.pdv.catalogo;
+    if (!api) { Toast.show('Atualize o PDV para usar o catálogo visual', 'warning'); return; }
+    const st = await api.status().catch(() => ({ temSegundoMonitor: false, noCliente: false }));
+    if (!st.temSegundoMonitor) { await api.abrir(); return; }
+    Modal.open(`
+<p style="font-size:13px;color:var(--text2);margin:0 0 12px">Onde mostrar o catálogo?</p>
+<div style="display:grid;gap:8px">
+  <button class="btn btn-primary" onclick="PDV._catalogoAqui()">🖥 Aqui no caixa</button>
+  <button class="btn btn-ghost" onclick="PDV._catalogoNoCliente(${st.noCliente ? 'false' : 'true'})">
+    ${st.noCliente ? '✕ Tirar do monitor do cliente' : '👀 No monitor do cliente (toque)'}
+  </button>
+</div>
+<div class="modal-actions"><button class="btn btn-ghost" onclick="Modal.close()">Fechar</button></div>`, 'Catálogo visual');
+  }
+
+  async function _catalogoAqui() {
+    Modal.close();
+    await window.pdv.catalogo.abrir();
+  }
+
+  async function _catalogoNoCliente(ligar) {
+    Modal.close();
+    const r = await window.pdv.catalogo.noCliente(ligar).catch(e => ({ ok: false, erro: e.message }));
+    if (!r?.ok) Toast.show(r?.erro || 'Não foi possível abrir no monitor do cliente', 'error');
+    else Toast.show(ligar ? 'Catálogo no monitor do cliente' : 'Catálogo retirado do monitor do cliente', 'info');
+  }
+
   function abrirObservacao() {
     Modal.open(`
 <textarea class="input" id="pdv-obs-texto" rows="3" maxlength="300"
@@ -3585,5 +3618,5 @@ ${selectedClient && creditoClienteDisponivel > 0 ? `
     verContaCliente, _receberCredito, _usarCredito,
     salvarComoOrcamento, carregarDoOrcamento,
     colocarEmEspera, retomarEspera, descartarEspera,
-    abrirObservacao, _salvarObservacao };
+    abrirObservacao, _salvarObservacao, abrirCatalogo, _catalogoAqui, _catalogoNoCliente };
 })();
