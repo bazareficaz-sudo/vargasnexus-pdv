@@ -78,8 +78,8 @@ test('preço digitado pelo vendedor não é tocado', () => {
 });
 
 test('fiação: zera na venda seguinte, guarda no espera, interruptor no pagamento', () => {
-  assert.match(FONTE, /formaEscolhida = false;\n\s*semPromocao = false;/);
-  assert.match(FONTE, /formaEscolhida,\n\s*semPromocao,/);
+  assert.match(FONTE, /formaEscolhida = false;\r?\n\s*semPromocao = false;/);
+  assert.match(FONTE, /formaEscolhida,\r?\n\s*semPromocao,/);
   assert.match(FONTE, /semPromocao = v\.semPromocao === true;/);
   assert.match(FONTE, /id="modal-sem-promocao"[^>]*onchange="PDV\._alternarSemPromocao\(this\.checked, true\)"/);
   assert.match(FONTE, /Cobrar preço normal nesta venda \(sem promoção\)/);
