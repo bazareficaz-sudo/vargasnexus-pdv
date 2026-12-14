@@ -19,6 +19,14 @@ contextBridge.exposeInMainWorld('pdv', {
     desativar: () => ipcRenderer.invoke('telaCliente:desativar'),
   },
 
+  // Catálogo visual (1.20): a tela do sistema web numa janela no caixa ou no
+  // monitor do cliente (travada no catálogo). Ver src/main/catalogoVisual.js.
+  catalogo: {
+    abrir: () => ipcRenderer.invoke('catalogo:abrir'),
+    noCliente: (ligar) => ipcRenderer.invoke('catalogo:noCliente', !!ligar),
+    status: () => ipcRenderer.invoke('catalogo:status'),
+  },
+
   // Sugestões de produtos
   // A negociação do orçamento: condições, saúde por condição e avisos.
   // Calculada no processo principal — a tela só exibe.

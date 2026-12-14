@@ -24,6 +24,7 @@ const ia       = require('./ia');
 const shopee   = require('./shopee');
 const tiktok   = require('./tiktok');
 const terminal = require('./terminal');
+const catalogoVisual = require('./catalogoVisual');
 const { criarComandoOrcamento } = require('./orcamentoComando');
 
 // UM orquestrador para orcamento, usado pelos tres caminhos imediatos e pela
@@ -151,6 +152,84 @@ function abrirTelaCliente() {
 
 function fecharTelaCliente() {
   if (clienteWindow) { clienteWindow.close(); clienteWindow = null; }
+}
+
+// ─── Catálogo visual (1.20) — atalho para a tela do sistema web ────
+// Ver src/main/catalogoVisual.js: janela no caixa ou no monitor do cliente,
+// com a sessão do sistema guardada. A do cliente fica travada no catálogo.
+let catalogoWindow = null;
+let catalogoClienteWindow = null;
+
+function _protegerJanelaDoCatalogo(win, base, noMonitorDoCliente) {
+  // Nada de janelas novas: link externo vai para o navegador do Windows (só
+  // na janela do caixa — no monitor do cliente, simplesmente não abre).
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (!noMonitorDoCliente && /^https?:/i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  const barrar = (e, url) => {
+    if (catalogoVisual.navegacaoPermitida(url, base, noMonitorDoCliente)) return;
+    e.preventDefault();
+    if (!noMonitorDoCliente && /^https?:/i.test(url)) shell.openExternal(url);
+  };
+  win.webContents.on('will-navigate', barrar);
+  win.webContents.on('will-redirect', barrar);
+}
+
+function abrirCatalogo() {
+  if (catalogoWindow) { catalogoWindow.show(); catalogoWindow.focus(); return { ok: true }; }
+  const base = catalogoVisual.baseDoSistema(store.get('config.web_url'));
+  catalogoWindow = new BrowserWindow({
+    width: 1200, height: 820, minWidth: 800, minHeight: 560,
+    title: 'Catálogo visual', backgroundColor: '#ffffff', autoHideMenuBar: true,
+    webPreferences: { partition: catalogoVisual.PARTICAO, contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  _protegerJanelaDoCatalogo(catalogoWindow, base, false);
+  // Depois do login o sistema leva para o painel; volta para o catálogo.
+  let veioDoLogin = false;
+  catalogoWindow.webContents.on('did-navigate', (_e, url) => {
+    if (catalogoVisual.ehLogin(url)) { veioDoLogin = true; return; }
+    if (veioDoLogin) {
+      veioDoLogin = false;
+      if (!url.includes(catalogoVisual.CAMINHO)) catalogoWindow?.loadURL(catalogoVisual.urlDoCatalogo(base, false));
+    }
+  });
+  catalogoWindow.loadURL(catalogoVisual.urlDoCatalogo(base, false));
+  catalogoWindow.on('closed', () => { catalogoWindow = null; });
+  return { ok: true };
+}
+
+function abrirCatalogoNoCliente() {
+  if (catalogoClienteWindow) { catalogoClienteWindow.show(); return { ok: true, aberto: true }; }
+  const principal = screen.getPrimaryDisplay();
+  const externo = screen.getAllDisplays().find(d => d.id !== principal.id);
+  if (!externo) return { ok: false, erro: 'Nenhum segundo monitor conectado a este caixa.' };
+  const base = catalogoVisual.baseDoSistema(store.get('config.web_url'));
+  catalogoClienteWindow = new BrowserWindow({
+    x: externo.bounds.x, y: externo.bounds.y, width: externo.bounds.width, height: externo.bounds.height,
+    fullscreen: true, frame: false, backgroundColor: '#ffffff',
+    webPreferences: { partition: catalogoVisual.PARTICAO, contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  catalogoClienteWindow.setMenuBarVisibility(false);
+  _protegerJanelaDoCatalogo(catalogoClienteWindow, base, true);
+  // Sem login guardado ainda: o monitor do cliente não é lugar de digitar
+  // senha. Fecha e abre a janela do caixa para entrar ali uma vez.
+  catalogoClienteWindow.webContents.on('did-navigate', (_e, url) => {
+    if (!catalogoVisual.ehLogin(url)) return;
+    fecharCatalogoNoCliente();
+    abrirCatalogo();
+    dialog.showMessageBox(mainWindow, {
+      type: 'info', title: 'Catálogo visual',
+      message: 'Entre no sistema uma vez na janela do catálogo. Depois o monitor do cliente abre direto.',
+    });
+  });
+  catalogoClienteWindow.loadURL(catalogoVisual.urlDoCatalogo(base, true));
+  catalogoClienteWindow.on('closed', () => { catalogoClienteWindow = null; });
+  return { ok: true, aberto: true };
+}
+
+function fecharCatalogoNoCliente() {
+  if (catalogoClienteWindow) { catalogoClienteWindow.close(); catalogoClienteWindow = null; }
 }
 
 // Produtos com a tag de destaque (config.tela_cliente_tag_destaque, padrão
@@ -294,6 +373,15 @@ ipcMain.handle('telaCliente:desativar', () => {
   fecharTelaCliente();
   return { ok: true };
 });
+
+// Catálogo visual (1.20) — ver abrirCatalogo() acima
+ipcMain.handle('catalogo:abrir', () => abrirCatalogo());
+ipcMain.handle('catalogo:noCliente', (_, ligar) => (ligar ? abrirCatalogoNoCliente() : (fecharCatalogoNoCliente(), { ok: true, aberto: false })));
+ipcMain.handle('catalogo:status', () => ({
+  aberto: !!catalogoWindow,
+  noCliente: !!catalogoClienteWindow,
+  temSegundoMonitor: screen.getAllDisplays().length > 1,
+}));
 
 // Sugestões
 // A NEGOCIAÇÃO DO ORÇAMENTO É CALCULADA AQUI, NÃO NA TELA.
