@@ -131,6 +131,7 @@ async function syncNow(win) {
     // entrada não processada na fila.
     await recuperarVendasPendentes();
     await processarFilaSync();
+    await enviarEntregas();
     await processarReparoEstoque();
 
     // 2. Baixar dados do servidor (servidor → local) — agora o Base44 já tem os dados locais
@@ -1352,12 +1353,22 @@ async function _syncFila(win) {
     await syncUpProdutos();
     await recuperarClientesPendentes();
     await processarFilaSync();
+    // Depois das vendas: a entrega precisa do id da venda no servidor.
+    await enviarEntregas();
     syncStatus.pendentes = db.sync.getPendentes().length;
     emitir(mainWindowRef, 'sync:update', syncStatus);
     console.log('[SYNC] Fila enviada após venda');
   } catch (err) {
     console.warn('[SYNC] syncFila erro:', err.message);
   }
+}
+
+// ─── Entregas → servidor (1.21) ───────────────────────────────────
+function enviarEntregas() {
+  const terminal = require('./terminal');
+  return require('./entregaServidor').enviarPendentesUmaVez({
+    sql: db.db(), chamarProtegida: terminal.chamarProtegida,
+  });
 }
 
 // ─── Auto-sync periódico ──────────────────────────────────────────
@@ -1398,7 +1409,7 @@ async function syncForcarCarteira() {
   return { clientes: clientes.length, creditos: creditos.length, contas: contas.length };
 }
 
-module.exports = { startAutoSync, stopAutoSync, syncNow, syncFila, getStatus, checkOnline, syncUpProdutos, syncForcarClientes, syncForcarCarteira, syncForcarProdutos, montarPayloadOrcamentoRemoto, retentarVendaManual,
+module.exports = { startAutoSync, stopAutoSync, syncNow, syncFila, enviarEntregas, getStatus, checkOnline, syncUpProdutos, syncForcarClientes, syncForcarCarteira, syncForcarProdutos, montarPayloadOrcamentoRemoto, retentarVendaManual,
   // FASE 0.6C.6A.1 — expostos para a prova da fase, nao para a aplicacao.
   // O que precisa ser provado e o COMPORTAMENTO destes dois caminhos: a fila
   // entregue de proposito na ordem errada, e o reenfileiramento depois de um

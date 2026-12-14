@@ -408,6 +408,9 @@ function runMigrations() {
     'ALTER TABLE vendas ADD COLUMN updated_at TEXT',
     'ALTER TABLE entregas ADD COLUMN referencia TEXT',
     'ALTER TABLE entregas ADD COLUMN cliente_documento TEXT',
+    // 1.21 — a entrega sobe para o servidor depois da venda (entregaServidor.js)
+    'ALTER TABLE entregas ADD COLUMN venda_local_id TEXT',
+    'ALTER TABLE entregas ADD COLUMN aviso TEXT',
     'ALTER TABLE produtos ADD COLUMN emoji TEXT DEFAULT \'📦\'',
     'ALTER TABLE clientes ADD COLUMN whatsapp TEXT',
     'ALTER TABLE clientes ADD COLUMN cep TEXT',
@@ -2313,8 +2316,8 @@ const entregas = {
         cliente_telefone, cliente_whatsapp, cliente_documento,
         cep, logradouro, numero, complemento, bairro, cidade, estado,
         referencia, observacao, data_agendada, turno, itens, valor_total_entrega,
-        status, criado_por, created_at, sync_status
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        status, criado_por, created_at, sync_status, venda_local_id
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     `).run(
       id, e.remote_id || null, e.empresa_id || null, e.empresa_nome || null,
       e.venda_id || null, e.venda_numero || null, e.terminal_id || null, e.numero_local || null,
@@ -2325,7 +2328,7 @@ const entregas = {
       e.referencia || null, e.observacao || null, e.data_agendada || null, e.turno || 'qualquer',
       typeof e.itens === 'string' ? e.itens : JSON.stringify(e.itens || []),
       e.valor_total_entrega || 0, e.status || 'pendente',
-      e.criado_por || null, e.created_at || now, 'pending'
+      e.criado_por || null, e.created_at || now, 'pending', e.venda_local_id || null
     );
     return { ...e, id };
   },

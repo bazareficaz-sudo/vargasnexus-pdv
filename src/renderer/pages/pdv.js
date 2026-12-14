@@ -2729,6 +2729,8 @@ ${selectedClient && creditoClienteDisponivel > 0 ? `
           await window.pdv.entregas.salvar({
             ...dadosEntrega,
             venda_id:       result.remote_id || null,
+            // 1.21: a entrega sobe ao sistema depois da venda, pelo id local.
+            venda_local_id: result.id,
             venda_numero:   result.numero,
             numero_local:   String(result.numero),
             empresa_id:     cfgAll?.auth?.empresa_id || '',
