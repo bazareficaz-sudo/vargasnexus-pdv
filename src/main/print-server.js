@@ -99,6 +99,18 @@ function blocoDeEntrega(e, L) {
   ${e.observacao ? `<div class="sm" style="margin-top:2px">${esc(e.observacao)}</div>` : ''}`;
 }
 
+// Devolução (venda negativa): a forma gravada diz como o cliente recebeu.
+// 'devolucao' é crédito na conta; as outras são saída real do caixa (1.24).
+function rotuloDevolucao(forma) {
+  return ({
+    devolucao: 'CRÉDITO NA CARTEIRA DO CLIENTE',
+    dinheiro:  'DEVOLVIDO EM DINHEIRO',
+    pix:       'ESTORNADO NO PIX',
+    debito:    'ESTORNADO NO DÉBITO',
+    credito:   'ESTORNADO NO CRÉDITO',
+  })[forma] || 'DEVOLUÇÃO';
+}
+
 function gerarHtmlCupom(dados) {
   const { numero, empresa_nome, vendedor_nome, cliente_nome, itens = [],
           subtotal = 0, desconto = 0, total = 0, forma_pagamento = '',
@@ -198,14 +210,18 @@ function gerarHtmlCupom(dados) {
   </tr></table>` : ''}
 
   <table class="total-row"><tr>
-    <td>TOTAL</td><td class="right">R$ ${fmt(Math.abs(total))}</td>
+    <td>${Number(total) < 0 ? 'DEVOLVIDO' : 'TOTAL'}</td><td class="right">R$ ${fmt(Math.abs(total))}</td>
   </tr></table>
 
+  ${Number(total) < 0 ? `
+  <div style="margin-top:6px;font-size:${L.fonteSm}">
+    <strong>${escaparHtml(rotuloDevolucao(forma_pagamento))}</strong>
+  </div>` : `
   <div style="margin-top:6px;font-size:${L.fonteSm}">
     Pagamento: <strong>${({ credito_cliente: 'CRÉDITO DO CLIENTE', carteira: 'CARTEIRA' }[forma_pagamento] || (forma_pagamento || '').toUpperCase())}</strong>
     ${valor_pago > 0 ? `<br>Recebido: R$ ${fmt(valor_pago)}` : ''}
     ${troco > 0     ? `<br>Troco: R$ ${fmt(troco)}`         : ''}
-  </div>
+  </div>`}
 
   ${observacao ? `<hr class="sep"><div class="sm">📝 ${escaparHtml(observacao)}</div>` : ''}
 
