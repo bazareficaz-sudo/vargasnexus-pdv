@@ -65,6 +65,12 @@ const PDV = (() => {
   // desconto. Entao o preco promocional so entra depois que alguem ESCOLHEU
   // a forma — nao por um valor inicial de variavel.
   let formaEscolhida = false;
+  // DEVOLUCAO (1.24): como o cliente recebe o que a loja devolve. Antes so
+  // havia credito na conta; agora tambem dinheiro da gaveta e estorno de
+  // PIX/cartao. A forma gravada na venda negativa é a forma REAL do estorno:
+  // o servidor tira o valor do caixa certo (gaveta, banco, maquininha) e nao
+  // gera credito. So 'credito' continua gravando 'devolucao' (vira credito).
+  let devolucaoModo = null;
   // "COBRAR PRECO NORMAL NESTA VENDA" (1.23) — igual ao PDV web. O vendedor
   // tira a promocao so desta venda, mesmo no Dinheiro/PIX (ex.: venda com
   // entrega). Todo item vai ao preco de tabela, em qualquer forma. Volta a
@@ -386,6 +392,9 @@ const PDV = (() => {
 }
 .pay-opt:hover{border-color:var(--border3);color:var(--text)}
 .pay-opt.active{border-color:var(--accent);background:var(--accent-bg);color:var(--accent)}
+.dev-opt{border-radius:var(--radius);border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-family:'DM Sans',sans-serif;transition:all .12s}
+.dev-opt:hover{border-color:var(--border3);color:var(--text)}
+.dev-opt.active{border-color:var(--accent);background:var(--accent-bg);color:var(--text)}
 .pay-received{margin-top:4px}
 .troco-display{
   margin-top:10px;padding:10px 12px;
@@ -1111,6 +1120,7 @@ ${lista.length > 6 ? `<input class="input" id="inc-filtro" placeholder="Filtrar 
     dadosEntrega = null;
     modoEdicao = null;
     payMethod = 'dinheiro';
+    devolucaoModo = null;
     // Carrinho novo, ninguem disse ainda como paga: volta a cobrar o cheio.
     formaEscolhida = false;
     semPromocao = false;
@@ -2019,26 +2029,9 @@ ${podeDesconto ? `
       return;
     }
 
-    // Devolução com saldo positivo para o cliente
+    // Devolução com saldo a favor do cliente: ele escolhe como recebe.
     if (total < 0) {
-      const valorDevolver = Math.abs(total);
-      if (!selectedClient) {
-        Toast.show('Selecione um cliente para registrar a devolução', 'warning');
-        openClientSearch();
-        return;
-      }
-      Modal.open(`
-<div style="text-align:center;margin-bottom:20px">
-  <div style="font-size:40px;margin-bottom:8px">↩️</div>
-  <div style="font-size:13px;color:var(--text3)">VALOR A DEVOLVER AO CLIENTE</div>
-  <div class="font-syne" style="font-size:36px;font-weight:800;color:var(--red)">R$ ${fmtMoney(valorDevolver)}</div>
-  <div style="font-size:12px;color:var(--text3);margin-top:8px">Cliente: <strong>${selectedClient.nome}</strong></div>
-  <div style="font-size:11px;color:var(--text3);margin-top:4px">Um crédito de R$ ${fmtMoney(valorDevolver)} será gerado na carteira do cliente</div>
-</div>
-<div class="modal-actions">
-  <button class="btn btn-ghost" onclick="Modal.close()">ESC · Cancelar</button>
-  <button class="btn btn-danger btn-lg" onclick="PDV._confirmarPagamento()">↵ Confirmar Devolução</button>
-</div>`, 'Confirmar Devolução');
+      _abrirModalDevolucao();
       return;
     }
 
@@ -2347,6 +2340,108 @@ ${selectedClient && creditoClienteDisponivel > 0 ? `
   }
 
   // Etapa 2: após confirmar pagamento, checar saúde e pedir código do vendedor
+  // ─── Devolução: como o cliente recebe (1.24) ───────────────────
+  //
+  // `forma` é o que vai em `vendas.forma_pagamento` da venda negativa. Com
+  // forma real (dinheiro/pix/debito/credito) o servidor lança a SAÍDA no
+  // caixa daquela forma — gaveta, banco ou maquininha — e não cria crédito.
+  // 'devolucao' é o crédito na conta, como sempre foi.
+  const MODOS_DEVOLUCAO = [
+    { key: 'credito',        num: '1', icon: '🎫', label: 'Crédito na loja',  forma: 'devolucao', ajuda: 'Fica na conta do cliente para a próxima compra', precisaCliente: true },
+    { key: 'dinheiro',       num: '2', icon: '💵', label: 'Dinheiro',         forma: 'dinheiro',  ajuda: 'Sai da gaveta agora' },
+    { key: 'pix',            num: '3', icon: '◉',  label: 'Estornar PIX',     forma: 'pix',       ajuda: 'Devolva o PIX pelo banco ou pela maquininha' },
+    { key: 'debito',         num: '4', icon: '💳', label: 'Estornar débito',  forma: 'debito',    ajuda: 'Faça o estorno na maquininha' },
+    { key: 'credito_cartao', num: '5', icon: '💳', label: 'Estornar crédito', forma: 'credito',   ajuda: 'Faça o estorno na maquininha' },
+  ];
+
+  /** O que a venda negativa grava para o modo escolhido. Sem modo = crédito, como antes. */
+  function _destinoDevolucao(modo, valorDevolver) {
+    const m = MODOS_DEVOLUCAO.find(x => x.key === modo) || MODOS_DEVOLUCAO[0];
+    return {
+      modo: m.key,
+      forma: m.forma,
+      geraCredito: m.forma === 'devolucao',
+      // Troco só tem sentido em espécie: é o dinheiro que sai da mão do
+      // operador. No crédito fica o valor, como sempre ficou.
+      troco: (m.forma === 'devolucao' || m.forma === 'dinheiro') ? valorDevolver : 0,
+    };
+  }
+
+  /** Como a devolução foi paga, em palavras, para o comprovante e o aviso. */
+  function _rotuloDevolucao(forma) {
+    return ({
+      devolucao: 'Crédito na carteira',
+      dinheiro:  'Devolvido em dinheiro',
+      pix:       'Estornado no PIX',
+      debito:    'Estornado no débito',
+      credito:   'Estornado no crédito',
+    })[forma] || 'Devolvido';
+  }
+
+  function _abrirModalDevolucao() {
+    const valorDevolver = Math.abs(getTotal());
+    if (!devolucaoModo) devolucaoModo = selectedClient ? 'credito' : 'dinheiro';
+    const opcoes = MODOS_DEVOLUCAO.map(m => {
+      const semCliente = m.precisaCliente && !selectedClient;
+      return `
+  <button type="button" class="dev-opt${devolucaoModo === m.key ? ' active' : ''}" data-dev="${m.key}"
+    onclick="PDV._selectDevolucao('${m.key}')"
+    style="display:flex;align-items:center;gap:10px;text-align:left;padding:10px 12px;width:100%">
+    <span style="font-size:20px;width:26px;text-align:center">${m.icon}</span>
+    <span style="flex:1">
+      <span style="display:block;font-weight:700;font-size:14px">${m.label}</span>
+      <span style="display:block;font-size:11px;color:var(--text3)">${semCliente ? 'Escolha o cliente para deixar crédito' : m.ajuda}</span>
+    </span>
+    <span style="font-size:11px;color:var(--text3)">[${m.num}]</span>
+  </button>`;
+    }).join('');
+    const aviso = (devolucaoModo === 'pix' || devolucaoModo === 'debito' || devolucaoModo === 'credito_cartao')
+      ? `<div style="margin-top:10px;padding:8px 10px;border-radius:8px;background:rgba(234,179,8,.12);color:var(--text2);font-size:12px">
+           ⚠️ Faça o estorno ${devolucaoModo === 'pix' ? 'do PIX' : 'na maquininha'} <b>antes</b> de confirmar.
+         </div>`
+      : devolucaoModo === 'dinheiro'
+        ? `<div style="margin-top:10px;font-size:12px;color:var(--text3)">O valor sai da gaveta deste caixa.</div>`
+        : '';
+    Modal.open(`
+<div style="text-align:center;margin-bottom:14px">
+  <div style="font-size:13px;color:var(--text3)">VALOR A DEVOLVER AO CLIENTE</div>
+  <div class="font-syne" style="font-size:34px;font-weight:800;color:var(--red)">R$ ${fmtMoney(valorDevolver)}</div>
+  <div style="font-size:12px;color:var(--text3);margin-top:4px">Cliente: <strong>${selectedClient ? selectedClient.nome : '— sem cliente —'}</strong></div>
+</div>
+<div style="font-size:12px;font-weight:700;color:var(--text3);margin-bottom:6px">COMO O CLIENTE RECEBE</div>
+<div style="display:flex;flex-direction:column;gap:6px">${opcoes}</div>
+${aviso}
+<div class="modal-actions" style="margin-top:14px">
+  <button class="btn btn-ghost" onclick="Modal.close()">ESC · Cancelar</button>
+  <button class="btn btn-danger btn-lg" onclick="PDV._confirmarDevolucao()">↵ Confirmar Devolução</button>
+</div>`, 'Confirmar Devolução');
+  }
+
+  function _selectDevolucao(modo) {
+    if (!MODOS_DEVOLUCAO.some(m => m.key === modo)) return;
+    devolucaoModo = modo;
+    _abrirModalDevolucao();
+  }
+
+  async function _confirmarDevolucao() {
+    const modo = devolucaoModo || (selectedClient ? 'credito' : 'dinheiro');
+    if (modo === 'credito' && !selectedClient) {
+      Modal.close();
+      Toast.show('Selecione o cliente para deixar o crédito na conta dele', 'warning');
+      openClientSearch();
+      return;
+    }
+    devolucaoModo = modo;
+    // Prejuízo na troca pede autorização, como em qualquer venda.
+    const saudeAtual = SaudeVenda.getUltimoResultado();
+    if (SaudeVenda.precisaAutorizacao(saudeAtual)) {
+      const autorizado = await SaudeVenda.verificarAutorizacao();
+      if (!autorizado) return;
+    }
+    valorPago = 0;
+    _abrirModalVendedor();
+  }
+
   async function _confirmarPagamento() {
     // COM ITEM EM PROMOCAO, A FORMA TEM DE SER DITA.
     //
@@ -2788,6 +2883,7 @@ ${selectedClient && creditoClienteDisponivel > 0 ? `
     const desconto = getDesconto();
     const eDevolucao = total < 0;
     const valorDevolver = eDevolucao ? Math.abs(total) : 0;
+    const destinoDev = eDevolucao ? _destinoDevolucao(devolucaoModo, valorDevolver) : null;
     const cfgAll = await window.pdv.config.getAll();
 
     const venda = {
@@ -2812,7 +2908,7 @@ ${selectedClient && creditoClienteDisponivel > 0 ? `
       subtotal: getSubtotal(),
       desconto,
       total,
-      forma_pagamento: eDevolucao ? 'devolucao' : payMethod,
+      forma_pagamento: eDevolucao ? destinoDev.forma : payMethod,
       // Em quantas vezes passou. So o credito oferece a escolha; o resto é 1,
       // e devolucao nao é pagamento. `comporDaVendaLocal` le este campo e
       // `validarPagamento` recusa parcela em dinheiro, entao o 1 explicito
@@ -2826,7 +2922,7 @@ ${selectedClient && creditoClienteDisponivel > 0 ? `
         ? payComposicao.map((p, i) => ({ ...p, sequencia: i + 1 }))
         : undefined,
       valor_pago: eDevolucao ? 0 : valorPago,
-      troco: eDevolucao ? valorDevolver : (payMethod === 'dinheiro' ? Math.max(0, valorPago - total) : 0),
+      troco: eDevolucao ? destinoDev.troco : (payMethod === 'dinheiro' ? Math.max(0, valorPago - total) : 0),
       // Pagou (no todo ou em parte) com o CRÉDITO DO CLIENTE. Carteira (fiado)
       // não é uso de crédito — até a 1.18 este campo misturava os dois.
       usa_credito: !eDevolucao && _creditoNaVenda(total) > 0,
@@ -2863,13 +2959,13 @@ ${selectedClient && creditoClienteDisponivel > 0 ? `
         Toast.show(`Venda #${emEdicao.numero} atualizada!`, 'success');
       } else if (eDevolucao) {
         result = await window.pdv.vendas.registrar(venda);
-        if (selectedClient) {
+        if (destinoDev.geraCredito && selectedClient) {
           const remoteId = selectedClient.remote_id || selectedClient.id;
           await window.pdv.creditos.criarCredito(remoteId, selectedClient.nome,
             selectedClient.telefone || null, valorDevolver,
             `Devolução PDV #${result.numero}`);
         }
-        Toast.show(`Devolução #${result.numero} — Crédito R$ ${fmtMoney(valorDevolver)} na carteira`, 'success');
+        Toast.show(`Devolução #${result.numero} — ${_rotuloDevolucao(destinoDev.forma)}: R$ ${fmtMoney(valorDevolver)}`, 'success');
       } else {
         const creditoUsadoVenda = _creditoNaVenda(total);
         const saldoAntes = creditoClienteDisponivel;
@@ -3207,9 +3303,10 @@ ${selectedClient && creditoClienteDisponivel > 0 ? `
   <div style="display:flex;justify-content:space-between;font-family:'Syne',sans-serif;font-size:18px;font-weight:700;margin-top:10px;border-top:1px dashed var(--border2);padding-top:10px">
     <span>TOTAL</span><span style="color:${venda.total < 0 ? 'var(--red)' : 'var(--accent)'}">R$ ${fmtMoney(Math.abs(venda.total))}</span>
   </div>
-  <div style="margin-top:10px;color:var(--text2);font-size:12px">Pagamento: ${venda.forma_pagamento === 'credito_cliente' ? 'CRÉDITO DO CLIENTE' : String(venda.forma_pagamento || '').toUpperCase()}</div>
-  ${venda.troco > 0 ? `<div style="color:var(--green)">Troco: R$ ${fmtMoney(venda.troco)}</div>` : ''}
-  ${itensDevol.length && venda.total < 0 ? `<div style="color:var(--green);font-size:12px">Crédito na carteira: R$ ${fmtMoney(Math.abs(venda.total))}</div>` : ''}
+  ${venda.total < 0
+    ? `<div style="margin-top:10px;color:var(--green);font-size:13px;font-weight:700">${_rotuloDevolucao(venda.forma_pagamento)}: R$ ${fmtMoney(Math.abs(venda.total))}</div>`
+    : `<div style="margin-top:10px;color:var(--text2);font-size:12px">Pagamento: ${venda.forma_pagamento === 'credito_cliente' ? 'CRÉDITO DO CLIENTE' : String(venda.forma_pagamento || '').toUpperCase()}</div>
+  ${venda.troco > 0 ? `<div style="color:var(--green)">Troco: R$ ${fmtMoney(venda.troco)}</div>` : ''}`}
 </div>
 <div class="modal-actions" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:16px">
   <button id="btn-comprovante-nova" class="btn btn-primary btn-lg" onclick="Modal.close()" style="grid-column:1/-1;font-size:15px">
@@ -3536,6 +3633,13 @@ ${selectedClient && creditoClienteDisponivel > 0 ? `
         }
       }
 
+      // ── Devolução: 1-5 escolhem como o cliente recebe ─────────
+      if (modalAberto && !emInput && document.querySelector('.dev-opt')) {
+        const devMap = { '1': 'credito', '2': 'dinheiro', '3': 'pix', '4': 'debito', '5': 'credito_cartao' };
+        if (devMap[e.key]) { e.preventDefault(); PDV._selectDevolucao(devMap[e.key]); return; }
+        if (e.key === 'Enter') { e.preventDefault(); PDV._confirmarDevolucao(); return; }
+      }
+
       // ── Atalhos numéricos no modal de pagamento (1-6) ─────────
       if (modalAberto && !emInput) {
         const payMap = { '1':'dinheiro','2':'pix','3':'credito','4':'debito','5':'carteira','6':'misto','7':'credito_cliente' };
@@ -3778,6 +3882,7 @@ ${selectedClient && creditoClienteDisponivel > 0 ? `
     toggleEntregar, _selecionarTurno, entrarModoEdicao, cancelarEdicao,
     setPayment, calcTroco, finalizarVenda, abrirPagamento, updateTotals,
     _selectPay, _setParcelas, _calcTrocoModal, _confirmarPagamento,
+    _selectDevolucao, _confirmarDevolucao,
     _mistoAdd, _mistoRemove, _mistoFormaMudou,
     _abrirModalEntrega, _buscarCep, _voltarParaPagamento, _confirmarEntrega, _imprimirEntregaModal,
     _abrirModalVendedor, _validarVendedor, _finalizarComVendedor, _vendedorAtualValido,
