@@ -42,6 +42,10 @@ contextBridge.exposeInMainWorld('pdv', {
   incentivos: {
     buscar: () => ipcRenderer.invoke('incentivos:buscar'),
   },
+  // Devolução sem notinha (1.25)
+  historicoProduto: {
+    buscar: (remoteId, limite) => ipcRenderer.invoke('historicoProduto:buscar', remoteId, limite),
+  },
   sugestoes: {
     porCarrinho:  (ids) => ipcRenderer.invoke('sugestoes:porCarrinho', ids),
     porCliente:   (clienteId, ids) => ipcRenderer.invoke('sugestoes:porCliente', clienteId, ids),

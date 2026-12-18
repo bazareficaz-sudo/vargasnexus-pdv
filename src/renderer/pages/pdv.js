@@ -814,8 +814,82 @@ const PDV = (() => {
       }
     }
 
+    // Primeira devolução deste produto no carrinho → últimas vendas dele
+    // (o cliente quase nunca traz a notinha). Capturado antes de fechar o
+    // painel, que zera o produto selecionado.
+    const prodDev = eDevolucao && !cart.some(i => i.produto_id === produtoSelecionado.id)
+      ? produtoSelecionado : null;
     addToCartConfirmado(produtoSelecionado, qty, preco, eDevolucao);
     fecharQtyPanel();
+    if (prodDev) _abrirHistoricoDevolucao(prodDev);
+  }
+
+  // ─── Devolução sem notinha (1.25) ─────────────────────────────
+  // Últimas vendas do produto na loja inteira: quando, quem vendeu, para
+  // quem, quantas e quanto foi pago — e as devoluções que ele já teve.
+  // Conselho: sem conexão, a janela diz isso e a devolução segue igual.
+  let _histDev = null; // { produtoId, nome, linhas, semConexao, abertoEm }
+
+  function _abrirHistoricoDevolucao(prod) {
+    if (!prod || !prod.remote_id || !window.HistoricoDevolucao || !window.pdv.historicoProduto) return;
+    const h = { produtoId: prod.id, nome: prod.nome, linhas: null, semConexao: false, abertoEm: performance.now() };
+    _histDev = h;
+    _renderHistoricoDevolucao();
+    Promise.resolve()
+      .then(() => window.pdv.historicoProduto.buscar(prod.remote_id, 6))
+      .catch(() => null)
+      .then((r) => {
+        if (_histDev !== h) return;
+        if (r == null) h.semConexao = true;
+        else h.linhas = r.map(HistoricoDevolucao.normalizar);
+        const aberto = document.getElementById('modal-overlay')?.classList.contains('open');
+        if (aberto && document.getElementById('hist-dev')) _renderHistoricoDevolucao();
+      });
+  }
+
+  function _renderHistoricoDevolucao() {
+    const h = _histDev;
+    if (!h) return;
+    const item = cart.find(i => i.produto_id === h.produtoId && i.devolucao);
+    const corpo = HistoricoDevolucao.html(h.linhas, {
+      semConexao: h.semConexao,
+      precoAtual: item ? item.preco_unitario : null,
+      acao: (preco) => `PDV._usarPrecoHistorico(${Number(preco)})`,
+    });
+    Modal.open(`
+<div id="hist-dev" style="max-height:58vh;overflow:auto">${corpo}</div>
+<div class="modal-actions" style="margin-top:14px">
+  <button class="btn btn-primary" onclick="PDV._fecharHistoricoDevolucao()">↵ OK</button>
+</div>`, '🔎 Últimas vendas deste produto', h.nome);
+    const caixa = document.querySelector('#modal-container .modal');
+    if (caixa) { caixa.style.maxWidth = '880px'; caixa.style.width = '880px'; }
+  }
+
+  function _fecharHistoricoDevolucao() {
+    _histDev = null;
+    Modal.close();
+    setTimeout(() => {
+      const s = document.getElementById('pdv-search');
+      if (s) { s.focus(); s.select(); }
+    }, 100);
+  }
+
+  /** Devolve pelo valor que o cliente pagou (com o desconto daquela venda). */
+  function _usarPrecoHistorico(preco) {
+    const h = _histDev;
+    const p = Number(preco);
+    if (h && Number.isFinite(p) && p > 0) {
+      const item = cart.find(i => i.produto_id === h.produtoId && i.devolucao);
+      if (item) {
+        item.preco_unitario = p;
+        item.preco_manual = true;
+        item.total = item.quantidade * p;
+        renderCart();
+        updateTotals();
+        Toast.show(`Devolução ajustada para R$ ${fmtMoney(p)} por unidade`, 'info');
+      }
+    }
+    _fecharHistoricoDevolucao();
   }
 
   // ─── Carrinho ─────────────────────────────────────────────────
@@ -3589,6 +3663,16 @@ ${aviso}
         return;
       }
 
+      // ── Histórico da devolução: ENTER ou ESC fecham ───────────
+      // A tecla que bateu o -1 (ENTER na quantidade) chega aqui com a janela
+      // já aberta; o carimbo de tempo impede que ela mesma a feche.
+      if (modalAberto && _histDev && document.getElementById('hist-dev')
+          && (e.key === 'Enter' || e.key === 'Escape')) {
+        e.preventDefault();
+        if (e.timeStamp > _histDev.abertoEm && !e.repeat) _fecharHistoricoDevolucao();
+        return;
+      }
+
       // ── ESC no modal de falta: fecha e devolve o teclado a lista ──
       if (e.key === 'Escape' && modalAberto && document.getElementById('fpdv-qty')) {
         e.preventDefault();
@@ -3882,7 +3966,7 @@ ${aviso}
     toggleEntregar, _selecionarTurno, entrarModoEdicao, cancelarEdicao,
     setPayment, calcTroco, finalizarVenda, abrirPagamento, updateTotals,
     _selectPay, _setParcelas, _calcTrocoModal, _confirmarPagamento,
-    _selectDevolucao, _confirmarDevolucao,
+    _selectDevolucao, _confirmarDevolucao, _usarPrecoHistorico, _fecharHistoricoDevolucao,
     _mistoAdd, _mistoRemove, _mistoFormaMudou,
     _abrirModalEntrega, _buscarCep, _voltarParaPagamento, _confirmarEntrega, _imprimirEntregaModal,
     _abrirModalVendedor, _validarVendedor, _finalizarComVendedor, _vendedorAtualValido,
