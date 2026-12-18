@@ -404,6 +404,8 @@ ipcMain.handle('produtos:porRemoteIds', (_, ids) => db.produtos.porRemoteIds(ids
 ipcMain.handle('compreJunto:buscar', (_, ids, limite) => api.buscarCompreJunto(ids, limite));
 // ⭐ Incentivos ao vendedor (1.22): lista vigente + placar do mês.
 ipcMain.handle('incentivos:buscar', () => api.buscarIncentivos());
+// Devolução sem notinha (1.25): últimas vendas do produto na loja.
+ipcMain.handle('historicoProduto:buscar', (_, remoteId, limite) => api.buscarHistoricoProduto(remoteId, limite));
 ipcMain.handle('sugestoes:porCarrinho', (_, ids) => db.sugestoes.porCarrinho(ids));
 ipcMain.handle('sugestoes:porCliente', (_, clienteId, ids) => db.sugestoes.porCliente(clienteId, ids));
 ipcMain.handle('sugestoes:maisVendidos', (_, ids) => db.sugestoes.maisVendidos(ids));

@@ -2168,6 +2168,29 @@ async function buscarIncentivos() {
   };
 }
 
+// ─── Histórico do produto na devolução (1.25) ─────────────────────────
+// O cliente volta sem a notinha: ao bater o -1 o PDV mostra as últimas vendas
+// do produto na loja inteira (todos os caixas). Conselho, nunca trava: sem
+// resposta, `null` e a devolução segue como sempre.
+const HISTORICO_TIMEOUT_MS = 5000;
+
+async function buscarHistoricoProduto(remoteId, limite = 6) {
+  if (!remoteId || !UUID_RE.test(String(remoteId))) return null;
+  const terminal = require('./terminal');
+  const qs = new URLSearchParams({ produto_id: String(remoteId), limite: String(limite) });
+  let encerrou = false;
+  const prazo = new Promise(resolve => setTimeout(() => { encerrou = true; resolve(null); }, HISTORICO_TIMEOUT_MS));
+  const pedido = terminal.chamarProtegida(`/api/pdv/historico-produto?${qs}`, null, { metodo: 'GET' })
+    .catch(err => ({ ok: false, motivo: 'rede', erro: err.message }));
+  const r = await Promise.race([pedido, prazo]);
+  if (encerrou || !r) return null;
+  if (!r.ok) {
+    if (r.motivo !== 'sem_identidade') console.warn(`[HISTORICO] ${r.motivo}: ${r.erro}`);
+    return null;
+  }
+  return Array.isArray(r.dados?.historico) ? r.dados.historico : [];
+}
+
 // ─── Autenticação PDV ─────────────────────────────────────────────────
 
 async function autenticarPDV(login, senha) {
@@ -2285,6 +2308,7 @@ module.exports = {
   buscarMensagemCupomDaEmpresa,
   buscarCompreJunto,
   buscarIncentivos,
+  buscarHistoricoProduto,
   buscarPoliticaSaude,
   autenticarPDV,
 
