@@ -982,6 +982,18 @@ const PDV = (() => {
     const item = cart.find(i => i.produto_id === produtoId);
     if (!item) return;
     const novaQty = item.quantidade + delta;
+    // DEVOLUÇÃO tem quantidade negativa (-10): o "+" leva a -9, o "−" a -11,
+    // como o número na tela. Antes qualquer clique dava "≤ 0" e o item sumia.
+    // Chegar a zero tira o item; devolução não vira venda pelo botão, e não
+    // passa pela conferência de estoque (o produto está VOLTANDO).
+    if (item.devolucao) {
+      if (novaQty >= 0) { removeItem(produtoId); return; }
+      item.quantidade = novaQty;
+      item.total = novaQty * item.preco_unitario;
+      renderCart();
+      updateTotals();
+      return;
+    }
     if (novaQty <= 0) { removeItem(produtoId); return; }
     const permiteNegativo = await window.pdv.config.get('config.vender_estoque_negativo') === true;
     if (!permiteNegativo && novaQty > item.estoque_max) {
