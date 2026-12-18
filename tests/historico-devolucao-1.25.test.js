@@ -76,3 +76,48 @@ describe('ligação no PDV', () => {
     assert.match(pdv, /e\.timeStamp > _histDev\.abertoEm/);
   });
 });
+
+// 1.25.1 — o "−"/"+" no item de devolução fazia o item sumir.
+describe('quantidade da devolução no carrinho', () => {
+  const vm = require('node:vm');
+  const fonte = fs.readFileSync(path.resolve(__dirname, '../src/renderer/pages/pdv.js'), 'utf8');
+  const i = fonte.indexOf('async function changeQty(');
+  let k = fonte.indexOf('{', i), n = 0, j = k;
+  for (; j < fonte.length; j++) { if (fonte[j] === '{') n++; else if (fonte[j] === '}') { n--; if (!n) break; } }
+  const montar = (item) => {
+    const ctx = { cart: [item], removidos: [], window: { pdv: { config: { get: async () => false } } }, Toast: { show() {} } };
+    vm.createContext(ctx);
+    vm.runInContext(`function removeItem(id){ removidos.push(id); cart = cart.filter(i => i.produto_id !== id) }
+      function renderCart(){} function updateTotals(){}
+      ${fonte.slice(i, j + 1)}`, ctx);
+    return ctx;
+  };
+  const dev = () => ({ produto_id: 'p', devolucao: true, quantidade: -10, preco_unitario: 0.2, total: -2, estoque_max: 0 });
+
+  test('"+" leva -10 a -9 e o item continua', async () => {
+    const ctx = montar(dev());
+    await ctx.changeQty('p', 1);
+    assert.equal(ctx.cart.length, 1);
+    assert.equal(ctx.cart[0].quantidade, -9);
+    assert.equal(Math.round(ctx.cart[0].total * 100) / 100, -1.8);
+  });
+
+  test('"−" leva -10 a -11, sem barrar por estoque', async () => {
+    const ctx = montar(dev());
+    await ctx.changeQty('p', -1);
+    assert.equal(ctx.cart[0].quantidade, -11);
+  });
+
+  test('de -1, o "+" tira o item (chegou a zero)', async () => {
+    const it = dev(); it.quantidade = -1;
+    const ctx = montar(it);
+    await ctx.changeQty('p', 1);
+    assert.deepEqual(ctx.removidos, ['p']);
+  });
+
+  test('venda continua igual: de 1, o "−" tira o item', async () => {
+    const ctx = montar({ produto_id: 'p', devolucao: false, quantidade: 1, preco_unitario: 1, total: 1, estoque_max: 5 });
+    await ctx.changeQty('p', -1);
+    assert.deepEqual(ctx.removidos, ['p']);
+  });
+});
