@@ -111,8 +111,11 @@ describe('e a loja nao perdeu nada do que ja tinha', () => {
 
   test('a correcao do recebimento duplicado da 1.10.6 continua', () => {
     // Perder isto seria devolver a loja a um defeito que ja custou
-    // R$ 2.175,73 em lancamentos excedentes no historico.
-    assert.match(API, /jaEstavaPago/);
+    // R$ 2.175,73 em lancamentos excedentes no historico. Desde a 1.26 a
+    // protecao mora no servidor: o lote e a chave, e o mesmo lote nao grava
+    // duas vezes. O atalho antigo (pagar conta por conta) nao existe mais.
+    assert.match(API, /acao: 'receber', idempotency_key: loteId/);
+    assert.ok(!/async function pagarContaReceber/.test(API));
   });
 
   for (const [recurso, marcador] of [

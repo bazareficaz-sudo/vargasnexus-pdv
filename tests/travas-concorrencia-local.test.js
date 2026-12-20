@@ -83,11 +83,13 @@ describe('o que esta fase NÃO tocou', () => {
   const API = ler('src', 'main', 'api.js');
 
   test('a identidade da venda continua viajando (0.6C.6A)', () => {
-    assert.match(API, /id:\s*venda\.id/);
+    // Desde a 1.26 só o v1: o UUID local é o venda_id do payload...
+    assert.match(ler('src', 'main', 'payloadVendaV1.js'), /venda_id:\s*venda\.id/);
   });
 
   test('o reenvio continua reconhecido por id, não por heurística (0.6C.6A)', () => {
-    assert.match(API, /\.eq\('id',\s*venda\.id\)/);
+    // ...e a chave de idempotência da rota.
+    assert.match(SYNC, /idempotency_key:\s*venda\.id/);
   });
 
   test('o portão de arbitragem continua no caminho da venda (0.6C.6A.1)', () => {
@@ -95,7 +97,4 @@ describe('o que esta fase NÃO tocou', () => {
     assert.ok(fs.existsSync(path.join(raiz, 'src', 'main', 'arbitragemVenda.js')));
   });
 
-  test('o guardrail 23000 continua virando desfecho terminal (0.6C.6A.1)', () => {
-    assert.match(API, /arbitragem_orcamento:/);
-  });
 });

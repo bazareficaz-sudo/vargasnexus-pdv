@@ -11,12 +11,10 @@ bruto.prepare = sql => {
   stmt.run = (...args) => {
     const binding = sql.includes("SET sync_protocolo = 'negociando_v1'");
     const v1 = sql.includes("SET sync_protocolo = 'v1'");
-    const legado = sql.includes("SET sync_protocolo = 'legado'");
-    if ((binding && ponto === 'antes_binding') || (legado && ponto === 'antes_legado')) process.exit(77);
+    if (binding && ponto === 'antes_binding') process.exit(77);
     const r = run(...args);
     if ((binding && ponto === 'depois_binding') || (v1 && ponto === 'depois_v1') ||
-        (sql.includes('SET remote_id = ?') && ponto === 'depois_synced') ||
-        (legado && ponto === 'depois_legado')) process.exit(77);
+        (sql.includes('SET remote_id = ?') && ponto === 'depois_synced')) process.exit(77);
     return r;
   };
   return stmt;
@@ -27,7 +25,6 @@ const { sync } = syncFalso(db, { v1: async corpo => {
     fs.writeFileSync(path.join(dir, 'servidor-falso.json'), JSON.stringify(corpo));
     process.exit(77);
   }
-  if (ponto.includes('legado')) return ROTA_DESLIGADA;
   return { ok: true, dados: { estado: 'aplicada' } };
 } });
 sync.retentarVendaManual(id).then(() => process.exit(1), e => { console.error(e); process.exit(2); });

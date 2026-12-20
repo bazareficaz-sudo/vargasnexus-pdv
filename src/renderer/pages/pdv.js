@@ -3597,18 +3597,6 @@ ${aviso}
 `, `Créditos — ${selectedClient.nome}`);
   }
 
-  async function _receberCredito(creditoId, saldoAtual) {
-    const input = document.getElementById(`pdv-rec-${creditoId}`);
-    const valorPago = parseFloat(input?.value) || 0;
-    if (valorPago <= 0) { Toast.show('Informe um valor válido', 'error'); return; }
-    if (valorPago > saldoAtual + 0.001) { Toast.show('Valor maior que o saldo', 'error'); return; }
-    const obs = `Recebimento PDV ${new Date().toLocaleDateString('pt-BR')}`;
-    await window.pdv.creditos.receber(creditoId, valorPago, saldoAtual, obs);
-    Toast.show(`R$ ${fmtMoney(valorPago)} recebido!`, 'success');
-    Modal.close();
-    renderClientBar();
-  }
-
   // ─── Cursor invisível ao digitar ─────────────────────────────
   function initCursorHide() {
     let _cursorHideTimer = null;
@@ -3986,7 +3974,7 @@ ${aviso}
     _abrirNovoCliente, _salvarNovoCliente,
     _reimprimir, _enviarImpressao,
     _emitirNFCeComprovante, _confirmarDocumentoNota, _voltarAoComprovante,
-    verContaCliente, _receberCredito, _usarCredito,
+    verContaCliente, _usarCredito,
     salvarComoOrcamento, carregarDoOrcamento,
     colocarEmEspera, retomarEspera, descartarEspera,
     abrirObservacao, _salvarObservacao, abrirCatalogo, _catalogoAqui, _catalogoNoCliente,

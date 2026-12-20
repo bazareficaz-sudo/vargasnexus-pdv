@@ -635,13 +635,6 @@ async function syncDownConfigDesconto() {
   }
 }
 
-// Mora de fato em api.js (é lá que o legado de orcamentoComando.js a chama,
-// via `api.montarPayloadOrcamentoRemoto`) — reexportada aqui só porque este
-// módulo já tinha essa definição e algo pode depender do nome `sync.montarPayloadOrcamentoRemoto`.
-// Ter duas implementações foi exatamente o que deixou a de api.js sumir sem
-// ninguém notar; agora há uma só.
-const { montarPayloadOrcamentoRemoto } = api;
-
 // Local usa 'pendente' como status inicial; no Supabase o valor equivalente
 // é 'aberto' (definido no insert de sincronizarOrcamento). Demais status
 // (cancelado, convertido) já usam o mesmo nome dos dois lados.
@@ -761,14 +754,12 @@ async function _sincronizarVendaV1(venda, podeNegociar = false) {
   });
 
   if (podeNegociar && protocoloVenda.recusaPreWrite(bruta)) {
-    // Só a primeira tentativa desta execução pode concluir a negociação.
-    // Se outra execução já promoveu o binding, não há autorização de legado.
-    const alterada = db.db().prepare(
-      "UPDATE vendas SET sync_protocolo = 'legado' WHERE id = ? AND sync_protocolo = 'negociando_v1'"
-    ).run(venda.id);
-    if (alterada.changes !== 1) throw new Error('Negociação de venda já encerrada; repetir pelo protocolo persistido');
-    venda.sync_protocolo = 'legado';
-    return { seguirLegado: true };
+    // Recusa comprovada ANTES de qualquer efeito (terminal sem ativação ou
+    // rota desligada). Até a 1.25 isso mandava a venda para o caminho antigo,
+    // pela chave anônima. Desde a 1.26 não há caminho antigo: a venda fica
+    // `negociando_v1`, e a próxima tentativa a promove a v1 e reenvia com a
+    // MESMA chave e o MESMO snapshot.
+    throw new Error(`Venda ${venda.id} não enviada (${bruta.motivo}) — continua pendente`);
   }
   if (podeNegociar) {
     const alterada = db.db().prepare(
@@ -896,8 +887,7 @@ async function _sincronizarVendaCreateExclusiva(vendaId) {
     if (alterada.changes !== 1) throw new Error('Protocolo alterado antes da negociação; repetir');
     venda.sync_protocolo = 'negociando_v1';
     venda.sync_payload_v1 = snapshot;
-    const resultado = await _sincronizarVendaV1(venda, true);
-    if (!resultado?.seguirLegado) return resultado;
+    return await _sincronizarVendaV1(venda, true);
   } else if (protocolo === 'v1') {
     // Um negociando_v1 recuperado de disco pode ter sido enviado. Promover
     // antes do request garante que nem a recusa de uma nova tentativa libera
@@ -912,57 +902,11 @@ async function _sincronizarVendaCreateExclusiva(vendaId) {
     return await _sincronizarVendaV1(venda);
   }
 
-  let res;
-  try {
-    res = await api.registrarVenda(venda);
-  } catch (e) {
-    // FASE 0.6C.6A.1 — invariante do banco não é erro transitório.
-    //
-    // Se o guardrail `b_trg_venda_exige_arbitragem` recusou, repetir não muda
-    // nada: ou outra venda levou o orçamento, ou o portão foi contornado por
-    // algum caminho que ainda não conhecemos. Nos dois casos o desfecho é
-    // terminal e precisa ficar visível — não uma venda "pendente" eterna nem,
-    // pior, uma que alguém resolva forçar.
-    if (e.arbitragem) {
-      db.vendas.marcarConflitoConversao(venda.id, {
-        tipo: e.arbitragem === 'outra_venda_venceu' ? 'conflito_orcamento' : `invariante_banco:${e.arbitragem}`,
-        orcamento_id: venda.orcamento_id,
-        orcamento_remote_id: venda.orcamento_remote_id || null,
-        numero_orcamento: venda.orcamento_numero ?? null,
-        venda_local_id: venda.id,
-        venda_vencedora_id: null,
-        detalhe: { causa: e.arbitragem, erro: e.message },
-      });
-      console.warn(`[PORTÃO] O banco recusou a venda ${venda.id} (${e.arbitragem}). `
-        + 'Nenhum item e nenhum estoque remoto foram criados. '
-        + 'A venda está em conflito_orcamento e NÃO será reenviada.');
-      return null;
-    }
-    throw e;
-  }
-  if (res?.id) {
-    db.db().prepare('UPDATE vendas SET remote_id = ?, sync_status = ?, synced_at = ? WHERE id = ?')
-      .run(res.id, 'synced', new Date().toISOString(), vendaId);
-  }
-  // A venda subiu, mas algum item pode não ter mexido no estoque. Guarda a
-  // dívida para a fila de reparo em vez de deixar a diferença correr solta.
-  for (const f of res?.falhasEstoque || []) {
-    db.estoqueReparo.registrar({
-      vendaId, produtoRemoteId: f.produto_id, produtoNome: f.produto_nome,
-      delta: f.delta, contexto: f.contexto, etapa: f.etapa, motivo: f.motivo,
-      saldoJaBaixado: f.saldoJaBaixado,
-    });
-  }
-  // registrarVenda pode ter resolvido um cliente_id diferente do que
-  // mandamos (o em cache não existia mais no Supabase — ver
-  // _resolverOuCriarClienteRemoto em api.js). Atualiza o cache local pra
-  // não bater no mesmo problema na próxima venda desse cliente.
-  if (venda.cliente_id && res?.cliente_id_usado && res.cliente_id_usado !== venda.cliente_remote_id) {
-    db.db().prepare('UPDATE clientes SET remote_id = ?, sync_status = ?, synced_at = ? WHERE id = ?')
-      .run(res.cliente_id_usado, 'synced', new Date().toISOString(), venda.cliente_id);
-    console.log(`[SYNC] Cliente "${venda.cliente_nome}" — remote_id corrigido após venda`);
-  }
-  return res?.id || null;
+  // Protocolo 'legado': venda que uma versão antiga deste PDV marcou para o
+  // caminho antigo (INSERT direto pela chave anônima). Esse caminho não existe
+  // mais desde a 1.26 — a venda fica pendente, visível, para ser conferida.
+  throw new Error(`Venda ${venda.id} marcada para o envio antigo, que foi desativado — `
+    + 'continua pendente neste computador para ser conferida.');
 }
 
 // Retry manual disparado pelo operador (botão "🔄 Retentar" na tela de
@@ -1213,7 +1157,9 @@ async function processarReparoEstoque() {
         continue;
       }
 
-      const r = await api.ajustarEstoqueRemoto(p.produto_remote_id, Number(p.delta), contexto);
+      // A chave é a pendência: repetir o reparo (resposta perdida, reinício)
+      // não move o estoque duas vezes no servidor.
+      const r = await api.ajustarEstoqueRemoto(p.produto_remote_id, Number(p.delta), { ...contexto, chave: `reparo:${p.id}` });
       if (r?.ok) {
         db.estoqueReparo.marcarResolvido(p.id);
         resolvidas++;
@@ -1409,7 +1355,7 @@ async function syncForcarCarteira() {
   return { clientes: clientes.length, creditos: creditos.length, contas: contas.length };
 }
 
-module.exports = { startAutoSync, stopAutoSync, syncNow, syncFila, enviarEntregas, getStatus, checkOnline, syncUpProdutos, syncForcarClientes, syncForcarCarteira, syncForcarProdutos, montarPayloadOrcamentoRemoto, retentarVendaManual,
+module.exports = { startAutoSync, stopAutoSync, syncNow, syncFila, enviarEntregas, getStatus, checkOnline, syncUpProdutos, syncForcarClientes, syncForcarCarteira, syncForcarProdutos, retentarVendaManual,
   // FASE 0.6C.6A.1 — expostos para a prova da fase, nao para a aplicacao.
   // O que precisa ser provado e o COMPORTAMENTO destes dois caminhos: a fila
   // entregue de proposito na ordem errada, e o reenfileiramento depois de um

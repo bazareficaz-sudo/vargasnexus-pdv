@@ -37,6 +37,7 @@ const Login = {
       </button>
       <div id="l-error" style="color:var(--red);font-size:12px;margin-top:10px;text-align:center;display:none"></div>
     </div>
+    <div id="l-ativacao"></div>
     <div id="login-version-footer" style="text-align:center;margin-top:16px;font-size:11px;color:var(--text3)">
       VargasNexus PDV · Sistema Vargas
     </div>
@@ -70,12 +71,59 @@ const Login = {
       } else {
         errEl.textContent = res?.erro || 'Operador ou senha inválidos';
         errEl.style.display = 'block';
+        if (res?.precisaAtivar) await this.carregarAtivacao(true);
       }
     } catch (e) {
       errEl.textContent = 'Erro de conexão com o servidor.';
       errEl.style.display = 'block';
     } finally {
       btn.disabled = false; btn.textContent = 'Entrar';
+    }
+  },
+
+  // Ativação do terminal na própria tela de login. Desde a 1.26 o login e a
+  // sincronização passam só pelo servidor, que só atende computador ativado.
+  // Já ativado (o normal): não aparece nada.
+  async carregarAtivacao(forcar = false) {
+    const el = document.getElementById('l-ativacao');
+    if (!el) return;
+    const s = await window.pdv.terminal.estado().catch(() => null);
+    if (!s || (s.ativado && !forcar)) { el.innerHTML = ''; return; }
+    if (!s.cifragem_disponivel) {
+      el.innerHTML = `<div class="card" style="margin-top:12px;color:var(--orange);font-size:12px">
+        Este computador não oferece armazenamento seguro para a credencial do terminal,
+        então não pode ser ativado. Fale com o administrador.</div>`;
+      return;
+    }
+    el.innerHTML = `
+<div class="card" style="margin-top:12px">
+  <div style="font-weight:600;margin-bottom:6px">Ativar este computador</div>
+  <div style="font-size:12px;color:var(--text2);margin-bottom:10px">
+    Este terminal ainda não foi ativado. Gere o código no sistema web, em
+    <strong>Terminais de PDV</strong> (vale por 15 minutos), e digite aqui.
+  </div>
+  <div style="display:flex;gap:8px;align-items:center">
+    <input class="input" id="l-codigo" placeholder="AB7F-K93X" maxlength="16"
+      style="flex:1;text-transform:uppercase;letter-spacing:2px;font-family:monospace"
+      onkeydown="if(event.key==='Enter')Login.ativar()">
+    <button class="btn btn-primary btn-sm" id="l-ativar" onclick="Login.ativar()">Ativar</button>
+  </div>
+</div>`;
+  },
+
+  async ativar() {
+    const codigo = document.getElementById('l-codigo')?.value.trim();
+    if (!codigo) { Toast.show('Digite o código de ativação', 'error'); return; }
+    const btn = document.getElementById('l-ativar');
+    if (btn) { btn.disabled = true; btn.textContent = 'Ativando...'; }
+    try {
+      const r = await window.pdv.terminal.ativar(codigo);
+      if (!r.ok) { Toast.show(r.erro || 'Código não aceito', 'error'); return; }
+      Toast.show(r.ja_ativado ? 'Terminal já estava ativado' : 'Terminal ativado! Agora entre com o operador.', 'success');
+      await this.carregarAtivacao();
+      document.getElementById('l-user')?.focus();
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Ativar'; }
     }
   },
 
@@ -776,7 +824,6 @@ const Clientes = {
         <td><span style="color:${disponivel > 0 ? 'var(--green)' : disponivel === 0 && c.limite_credito > 0 ? 'var(--red)' : 'var(--text2)'}">R$ ${fmtMoney(disponivel)}</span></td>
         <td>
           <div class="flex gap-8">
-            ${emAberto > 0 && podePermissao('receber_contas_clientes') ? `<button class="btn btn-primary btn-sm" onclick="Clientes.verConta('${c.remote_id || c.id}','${c.nome}','${c.id}')">Receber</button>` : ''}
             <button class="btn btn-ghost btn-sm" onclick="Clientes.verConta('${c.remote_id || c.id}','${c.nome}','${c.id}')">Ver Conta</button>
           </div>
         </td>
@@ -838,14 +885,6 @@ const Clientes = {
     </div>
   </div>
   ${cr.observacao ? `<div style="font-size:11px;color:var(--text2);margin-bottom:8px">${cr.observacao}</div>` : ''}
-  ${podePermissao('receber_contas_clientes') ? `<div class="flex gap-8" style="margin-top:8px">
-    <input class="input" type="number" step="0.01" min="0.01" max="${cr.saldo_atual}"
-      id="rec-val-${cr.id}" value="${fmtMoney(cr.saldo_atual).replace(',','.')}"
-      style="flex:1;padding:6px 10px;font-size:13px" placeholder="Valor a receber">
-    <button class="btn btn-primary btn-sm" onclick="Clientes._receberItem('${cr.id}',${cr.saldo_atual},'${remoteId}','${nome}','${localId}')">
-      Receber
-    </button>
-  </div>` : ''}
 </div>`).join('');
 
     Modal.open(`
@@ -867,18 +906,6 @@ const Clientes = {
 <div id="conta-lista">${renderLista(creditos)}</div>
 <div class="modal-actions"><button class="btn btn-ghost" onclick="Modal.close()">Fechar</button></div>
 `, `Conta — ${nome}`);
-  },
-
-  async _receberItem(creditoId, saldoAtual, remoteClienteId, nome, localId) {
-    const input = document.getElementById(`rec-val-${creditoId}`);
-    const valorPago = parseFloat(input?.value) || 0;
-    if (valorPago <= 0) { Toast.show('Informe um valor válido', 'error'); return; }
-    if (valorPago > saldoAtual) { Toast.show('Valor maior que o saldo', 'error'); return; }
-    const obs = `Recebimento PDV ${new Date().toLocaleDateString('pt-BR')}`;
-    await window.pdv.creditos.receber(creditoId, valorPago, saldoAtual, obs);
-    Toast.show(`R$ ${fmtMoney(valorPago)} recebido com sucesso!`, 'success');
-    Modal.close();
-    await this.verConta(remoteClienteId, nome, localId);
   }
 };
 
@@ -3041,7 +3068,7 @@ const Config = {
     if (!s.cifragem_disponivel) {
       el.innerHTML = `<div style="background:rgba(251,191,36,.1);color:var(--orange);padding:10px 12px;border-radius:8px">
         Este computador não oferece armazenamento seguro para credenciais, então a
-        ativação está indisponível aqui. O terminal continua operando no modo de sempre.
+        ativação está indisponível aqui. Sem ativação, este computador não sincroniza com o servidor.
       </div>`;
       return;
     }
@@ -3054,7 +3081,7 @@ const Config = {
         <div style="color:var(--text3);font-size:11px;line-height:1.7">
           Credencial guardada com cifragem do sistema operacional.<br>
           Token ${s.token_valido ? 'válido' : 'ainda não renovado nesta sessão'}${s.ultimo_erro ? ` · último erro: ${s.ultimo_erro}` : ''}<br>
-          As vendas continuam pelo caminho de sempre — trocar isso é a etapa seguinte.
+          Login, vendas e sincronização passam só por esta identidade.
         </div>
         <button class="btn btn-ghost btn-sm" style="margin-top:12px" onclick="Config.terminalEsquecer()">
           Desvincular este computador
@@ -3063,7 +3090,7 @@ const Config = {
     }
 
     el.innerHTML = `
-      <div style="margin-bottom:10px">Este terminal ainda não foi ativado — operando no modo de sempre.</div>
+      <div style="margin-bottom:10px">Este terminal ainda não foi ativado — sem ativação ele não entra online nem sincroniza.</div>
       <div style="display:flex;gap:8px;align-items:center">
         <input class="input" id="cfg-terminal-codigo" placeholder="AB7F-K93X" maxlength="16"
                style="max-width:200px;text-transform:uppercase;letter-spacing:2px;font-family:monospace">
@@ -3096,7 +3123,7 @@ const Config = {
     // Desvincular é local. A linha no painel continua lá — revogar de verdade
     // é ato de quem administra, não deste computador.
     const ok = await window.pdv.app.confirm(
-      'Apagar a identidade deste computador?\n\nEle volta ao modo antigo e precisará de um novo código para ser ativado. ' +
+      'Apagar a identidade deste computador?\n\nEle para de sincronizar e precisará de um novo código para ser ativado. ' +
       'Isto não revoga nada no servidor — quem administra ainda deve revogar o terminal no painel.'
     );
     if (!ok) return;

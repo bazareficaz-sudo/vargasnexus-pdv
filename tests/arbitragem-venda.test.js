@@ -198,7 +198,8 @@ describe('7. O CÓDIGO QUE OBEDECE A REGRA', () => {
     assert.ok(portao > 0, 'o portão está na função');
     // Nada que fale com o servidor pode aparecer antes dele — nem o cliente,
     // que também é efeito remoto derivado desta venda.
-    for (const chamada of ['api.registrarVenda', 'api.registrarCliente']) {
+    assert.ok(!fn.includes('api.registrarVenda'), 'o envio antigo da venda voltou');
+    for (const chamada of ['api.registrarCliente', '_sincronizarVendaV1(']) {
       const onde = fn.indexOf(chamada);
       assert.ok(onde > portao, `${chamada} tem que vir DEPOIS do portão`);
     }
@@ -236,16 +237,18 @@ describe('7. O CÓDIGO QUE OBEDECE A REGRA', () => {
       'orçamento tem que vir antes de venda na ordenação');
   });
 
-  test('montarInsert manda a identidade REMOTA do orçamento', () => {
-    assert.match(api, /orcamento_id:\s*venda\.orcamento_remote_id\s*\|\|\s*null/);
+  test('o payload v1 manda a identidade REMOTA do orçamento', () => {
+    const payload = ler('payloadVendaV1.js');
+    assert.match(payload, /orcamento_id:\s*comoUuid\(venda\.orcamento_remote_id\)/);
     // E nunca a local, que o servidor não conhece.
-    assert.ok(!/orcamento_id:\s*venda\.orcamento_id\b/.test(api));
+    assert.ok(!/orcamento_id:\s*venda\.orcamento_id\b/.test(payload + api));
   });
 
-  test('o guardrail do banco vira desfecho terminal, não retry', () => {
-    assert.match(api, /arbitragem_orcamento:/);
-    assert.match(api, /e\.arbitragem\s*=/);
-    assert.match(sync, /if \(e\.arbitragem\)/);
+  test('não existe mais o envio antigo da venda (1.26)', () => {
+    // Era o INSERT em `vendas` pela chave anônima, sem arbitragem no
+    // servidor. Toda venda sobe pelo v1, numa transação.
+    assert.ok(!api.includes("require('./supabaseClient')"));
+    assert.ok(!sync.includes('await api.registrarVenda('));
   });
 
   test('getById resolve a identidade remota sem COALESCE para o id local', () => {

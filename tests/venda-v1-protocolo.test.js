@@ -209,12 +209,11 @@ describe('SEM DUAL-WRITE — o caminho v1 não encosta no legado', () => {
     assert.match(corpo, /alterada.changes !== 1/);
   });
 
-  test('a bifurcação acontece ANTES de qualquer efeito remoto da venda', () => {
+  test('não existe envio pelo legado depois da bifurcação (1.26)', () => {
     const corpo = corpoDaFuncao('_sincronizarVendaCreateExclusiva');
-    const posBifurcacao = corpo.indexOf('_sincronizarVendaV1(venda)');
-    const posLegado = corpo.indexOf('api.registrarVenda');
-    assert.ok(posBifurcacao !== -1 && posLegado !== -1);
-    assert.ok(posBifurcacao < posLegado, 'o v1 tem de retornar antes de o legado começar');
+    assert.ok(corpo.indexOf('_sincronizarVendaV1(venda)') !== -1);
+    assert.ok(!corpo.includes('api.registrarVenda'), 'o envio antigo voltou');
+    assert.ok(!SYNC.includes("SET sync_protocolo = 'legado'"), 'a negociação voltou a liberar o legado');
   });
 
   test('o portão de arbitragem continua ANTES da bifurcação', () => {

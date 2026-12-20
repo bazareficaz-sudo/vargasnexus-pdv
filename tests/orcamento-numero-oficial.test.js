@@ -226,22 +226,18 @@ describe('3. o COALESCE protege o que já está gravado', () => {
   });
 });
 
-describe('4. o caminho legado reconcilia igual', () => {
-  test('rota desligada: grava pelo legado e adota o número que ele devolveu', async () => {
-    // Se só a rota nova reconciliasse, a divergência voltaria pelo lado que
-    // ainda usa o `anon` — que é a maior parte da frota hoje.
+describe('4. orçamentos que nasceram no caminho antigo', () => {
+  test('rota desligada: NÃO grava pelo legado e o número local segue palpite (1.26)', async () => {
     const sq = bancoReal();
     const api = apiFalsa({ tipo: 'legado', motivo: 'rota_desligada' });
     const term = terminalFalso();
     const r = await criarComandoOrcamento({ db: dbSobre(sq), api, terminal: term, log: mudo })
       .executar('loc-1', 'salvar');
 
-    assert.equal(r.tipo, 'legado');
-    assert.equal(term.fallbacks.length, 1, 'fallback continua sendo contado');
+    assert.equal(r.tipo, 'erro');
     const l = linha(sq);
-    assert.equal(l.numero, 60, 'número oficial do insert legado');
-    assert.equal(l.remote_id, 'uuid-do-servidor', 'legado gera id próprio');
-    assert.equal(l.id, 'loc-1', 'e o id local segue intacto');
+    assert.equal(l.remote_id, null, 'nada subiu');
+    assert.equal(l.id, 'loc-1', 'o id local segue intacto');
     assert.equal(linhas(sq).length, 1);
   });
 
