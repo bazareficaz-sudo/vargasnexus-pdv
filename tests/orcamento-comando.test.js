@@ -138,30 +138,16 @@ describe('5. sucesso imediato limpa a fila', () => {
   });
 });
 
-describe('6. rota desligada → fallback EXPLÍCITO', () => {
-  test('cai no legado e registra, nunca em silêncio', async () => {
+describe('6. rota desligada → fica na fila, sem caminho antigo (1.26)', () => {
+  test('não grava pelo legado: vira erro transitório, com a chave viva', async () => {
     const db = bancoFalso(); const api = apiFalsa({ tipo: 'legado', motivo: 'rota_desligada' });
     const term = terminalFalso();
     const r = await criarComandoOrcamento({ db, api, terminal: term, log: mudo }).executar('loc-1', 'salvar');
 
-    assert.equal(r.tipo, 'legado');
-    assert.equal(term.fallbacks.length, 1, 'foi contado');
-    assert.equal(term.fallbacks[0].op, 'orcamentos.salvar');
-    assert.equal(term.fallbacks[0].motivo, 'rota_desligada');
-    assert.ok(term.fallbacks[0].chave, 'com a chave, para dar para cruzar depois');
-    assert.equal(api.legado[0][0], 'criar', 'e só então o caminho antigo');
-  });
-
-  test('o fallback é registrado ANTES de gravar pelo legado', async () => {
-    // Se fosse depois, uma falha do legado apagaria o registro de que
-    // tentamos — e o número que autoriza o corte do `anon` mentiria.
-    const ordem = [];
-    const db = bancoFalso();
-    const api = apiFalsa({ tipo: 'legado', motivo: 'rota_desligada' });
-    api.sincronizarOrcamento = async () => { ordem.push('legado'); return { id: 'r1' }; };
-    const term = { registrarFallback: async () => { ordem.push('fallback'); } };
-    await criarComandoOrcamento({ db, api, terminal: term, log: mudo }).executar('loc-1', 'salvar');
-    assert.deepEqual(ordem, ['fallback', 'legado']);
+    assert.equal(r.tipo, 'erro');
+    assert.equal(r.motivo, 'rota_desligada');
+    assert.deepEqual(api.legado, [], 'o caminho antigo não existe mais');
+    assert.ok(db._orc.op_chave, 'a chave continua em disco para a próxima tentativa');
   });
 });
 
@@ -277,7 +263,7 @@ describe('PROVA POR CONTRADIÇÃO — falharia na implementação anterior', () 
     // na fila com a chave viva. Silêncio não é mais um desfecho possível.
     for (const [resposta, esperado] of [
       [OK(), 'ok'],
-      [{ tipo: 'legado', motivo: 'rota_desligada' }, 'legado'],
+      [{ tipo: 'legado', motivo: 'rota_desligada' }, 'erro'],
       [{ tipo: 'conflito', erro: 'x' }, 'conflito'],
       [{ tipo: 'erro', motivo: 'rede', erro: 'x' }, 'erro'],
     ]) {

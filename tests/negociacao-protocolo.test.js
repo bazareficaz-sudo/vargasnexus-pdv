@@ -10,18 +10,21 @@ const linha = (db, id) => db.vendas.getById(id);
 const tipos = chamadas => chamadas.map(c => c[0]);
 
 for (const [nome, resposta] of Object.entries({ rota_desligada: ROTA_DESLIGADA, sem_identidade: SEM_IDENTIDADE })) {
-  test(`${nome}: primeira recusa pre-write persiste legado ANTES do efeito`, async t => {
+  test(`${nome}: recusa pre-write NÃO libera legado — a venda fica pendente e sobe por v1 depois`, async t => {
     const { db, id } = ambiente(t);
-    const { sync, chamadas } = syncFalso(db, { v1: async () => {
+    const a = syncFalso(db, { v1: async () => {
       assert.equal(linha(db, id).sync_protocolo, 'negociando_v1');
       return resposta;
-    }, legado: async v => {
-      assert.equal(linha(db, id).sync_protocolo, 'legado');
-      return { id: v.id };
     } });
-    await sync.retentarVendaManual(id);
-    assert.deepEqual(tipos(chamadas), ['v1', 'legado']);
-    assert.equal(linha(db, id).sync_status, 'synced');
+    await assert.rejects(a.sync.retentarVendaManual(id), /pendente/);
+    assert.deepEqual(tipos(a.chamadas), ['v1']);
+    assert.equal(linha(db, id).sync_protocolo, 'negociando_v1');
+    assert.equal(linha(db, id).remote_id, null);
+    // Terminal ativado / rota ligada depois: a MESMA venda sobe por v1.
+    const b = syncFalso(db, { v1: async () => ({ ok: true, dados: { estado: 'aplicada' } }) });
+    await b.sync.retentarVendaManual(id);
+    assert.deepEqual(tipos(b.chamadas), ['v1']);
+    assert.equal(linha(db, id).sync_protocolo, 'v1');
     assert.equal(linha(db, id).remote_id, id);
   });
 }
@@ -57,14 +60,17 @@ test('exceção no transporte preserva negociando_v1, gate e retry exclusivo V1'
   assert.deepEqual(tipos(b.chamadas), ['v1']);
 });
 
-test('legado permanece legado mesmo com V1 disponível posteriormente', async t => {
+test('venda marcada legado por versão antiga não sobe por caminho nenhum', async t => {
+  // O caminho antigo (INSERT pela chave anônima) não existe desde a 1.26. Uma
+  // venda que ficou presa com protocolo 'legado' fica pendente, visível —
+  // nunca vira v1 por conta própria (poderia já ter subido pelo antigo).
   const { db, id } = ambiente(t);
-  const a = syncFalso(db, { v1: async () => ROTA_DESLIGADA,
-    legado: async () => { throw new Error('falha legado'); } });
-  await assert.rejects(a.sync.retentarVendaManual(id), /falha legado/);
-  const b = syncFalso(db);
-  await b.sync.retentarVendaManual(id);
-  assert.deepEqual(tipos(b.chamadas), ['legado']);
+  db.db().prepare("UPDATE vendas SET sync_protocolo='legado' WHERE id=?").run(id);
+  const a = syncFalso(db);
+  await assert.rejects(a.sync.retentarVendaManual(id), /desativado/);
+  assert.deepEqual(tipos(a.chamadas), []);
+  assert.equal(linha(db, id).sync_protocolo, 'legado');
+  assert.equal(linha(db, id).remote_id, null);
 });
 
 for (const protocolo of ['v1', 'negociando_v1', 'estado_desconhecido']) {
@@ -104,8 +110,10 @@ test('retry manual e fila sobrepostos: uma tentativa e nenhum dual-write', async
   await new Promise(r => setImmediate(r));
   assert.deepEqual(tipos(a.chamadas), ['v1']);
   liberar();
-  await Promise.all([manual, fila, manual2]);
-  assert.deepEqual(tipos(a.chamadas), ['v1', 'legado']);
+  const r = await Promise.allSettled([manual, fila, manual2]);
+  assert.equal(r[0].status, 'rejected');
+  assert.deepEqual(tipos(a.chamadas), ['v1']);
+  assert.equal(linha(db, id).remote_id, null);
 });
 
 test('recuperação sem fila usa V1 persistido e não desvia para registrarVenda', async t => {
@@ -129,7 +137,7 @@ test('arbitragem recusada precede negociação: nenhum efeito de venda', async t
   assert.equal(linha(db, id).sync_protocolo, null);
 });
 
-for (const ponto of ['antes_binding', 'depois_binding', 'envio', 'commit_remoto', 'depois_v1', 'depois_synced', 'antes_legado', 'depois_legado']) {
+for (const ponto of ['antes_binding', 'depois_binding', 'envio', 'commit_remoto', 'depois_v1', 'depois_synced']) {
   test(`crash real de subprocesso e reabertura SQLite: ${ponto}`, async t => {
     const { db, dir, id } = ambiente(t);
     const filho = spawnSync(process.execPath, [path.join(__dirname, 'helpers/crash-venda.js'), dir, id, ponto],
@@ -137,16 +145,14 @@ for (const ponto of ['antes_binding', 'depois_binding', 'envio', 'commit_remoto'
     assert.equal(filho.status, 77, filho.stderr || filho.stdout);
     const persistido = linha(db, id).sync_protocolo;
     const deveNegociar = ponto === 'antes_binding';
-    const legado = ponto === 'depois_legado';
-    assert.equal(persistido, deveNegociar ? null : legado ? 'legado' :
+    assert.equal(persistido, deveNegociar ? null :
       ['depois_v1', 'depois_synced'].includes(ponto) ? 'v1' : 'negociando_v1');
     assert.equal(linha(db, id).sync_payload_v1 == null, deveNegociar,
       'binding e snapshot sobrevivem juntos ao crash');
     const a = syncFalso(db, { v1: async () => ROTA_DESLIGADA });
-    if (deveNegociar || legado || ponto === 'depois_synced') await a.sync.retentarVendaManual(id);
+    if (ponto === 'depois_synced') await a.sync.retentarVendaManual(id);
     else await assert.rejects(a.sync.retentarVendaManual(id), /pendente/);
-    assert.deepEqual(tipos(a.chamadas), deveNegociar ? ['v1', 'legado'] : legado ? ['legado'] :
-      ponto === 'depois_synced' ? [] : ['v1']);
+    assert.deepEqual(tipos(a.chamadas), ponto === 'depois_synced' ? [] : ['v1']);
     if (ponto === 'commit_remoto') {
       const recibo = JSON.parse(fs.readFileSync(path.join(dir, 'servidor-falso.json'), 'utf8'));
       const b = syncFalso(db, { v1: async corpo => {
@@ -177,16 +183,6 @@ test('falha ao persistir binding impede todo envio e preserva venda local', asyn
   assert.equal(a.chamadas.length, 0);
   assert.equal(linha(db, id).sync_protocolo, null);
   assert.equal(linha(db, id).itens.length, 1);
-});
-
-test('falha ao gravar legado depois da recusa não executa legado', async t => {
-  const { db, id } = ambiente(t);
-  db.db().exec(`CREATE TRIGGER falhar_fallback BEFORE UPDATE OF sync_protocolo ON vendas
-    WHEN NEW.sync_protocolo='legado' BEGIN SELECT RAISE(ABORT, 'falha persistencia'); END`);
-  const a = syncFalso(db, { v1: async () => ROTA_DESLIGADA });
-  await assert.rejects(a.sync.retentarVendaManual(id), /falha persistencia/);
-  assert.deepEqual(tipos(a.chamadas), ['v1']);
-  assert.equal(linha(db, id).sync_protocolo, 'negociando_v1');
 });
 
 test('o gate atua durante request suspenso, inclusive antes de qualquer resposta', async t => {
@@ -233,7 +229,7 @@ test('segunda execução que promove binding impede fallback da primeira execuç
   const espera = new Promise(r => { liberar = r; });
   const a = syncFalso(db, { v1: async () => { entrou(); await espera; return ROTA_DESLIGADA; } });
   const primeira = a.sync.retentarVendaManual(id);
-  const rejeicao = assert.rejects(primeira, /já encerrada/);
+  const rejeicao = assert.rejects(primeira, /pendente|encerrada|alterado/);
   await inicio;
   // Instância independente: testa o CAS persistido, além do single-flight.
   const b = syncFalso(db, { v1: async () => ({ ok: false, motivo: 'rede' }) });

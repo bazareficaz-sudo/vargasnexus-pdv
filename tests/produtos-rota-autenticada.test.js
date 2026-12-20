@@ -35,30 +35,14 @@ function corpoDe(nome) {
 
 const MIGRADAS = ['sincronizarProdutos', 'contarProdutosRemoto', 'atualizarProduto'];
 
-describe('a rota autenticada vem antes do Supabase', () => {
-  for (const nome of MIGRADAS) {
-    test(nome + ' tenta a rota primeiro', () => {
+describe('só a rota autenticada — sem caminho pela chave anônima (1.26)', () => {
+  for (const nome of [...MIGRADAS, 'criarProdutoRemoto']) {
+    test(nome + ' chama a rota e não tem plano B', () => {
       const fn = corpoDe(nome);
-      const rota = fn.indexOf('chamarProtegida');
-      const supabase = fn.indexOf('supabase.from');
-      assert.ok(rota > 0, nome + ' não chama a rota autenticada');
-      // As três mantêm o legado no fim, como fallback de rollout. O que não
-      // pode é o legado vir ANTES — aí a rota seria enfeite.
-      assert.ok(rota < supabase, nome + ': o Supabase é consultado antes da rota');
-    });
-
-    test(nome + ': fallback só por sem_identidade + rota_desligada, e contado', () => {
-      // Um timeout é AMBÍGUO: o servidor pode ter gravado e a resposta ter se
-      // perdido. Cair no legado nesse caso é abrir a segunda escrita.
-      const fn = corpoDe(nome);
-      assert.match(fn, /rolloutNormal = \['sem_identidade', 'rota_desligada'\]/);
-      assert.match(fn, /if \(!rolloutNormal\.includes\(r\.motivo\)\)/);
-      assert.match(fn, /throw new Error/);
-      // Duas formas, e a diferença importa: a escrita conta por entidade (uma
-      // linha por produto), a leitura conta uma vez por dia — ela roda a cada
-      // ciclo de sync, e reportar por ciclo seria requisição sem informação
-      // nova, o dia inteiro, em todo terminal ainda não migrado.
-      assert.match(fn, /registrarFallback\('produtos\.|_reportarFallbackDiario\('produtos\./);
+      assert.ok(fn.includes('chamarProtegida'), nome + ' não chama a rota autenticada');
+      assert.ok(!/supabase\./.test(fn), nome + ' voltou a falar direto com o Supabase');
+      assert.ok(!/registrarFallback|_reportarFallbackDiario|rolloutNormal/.test(fn), nome + ' ainda tem fallback');
+      assert.match(fn, /if \(!r\.ok\) throw new Error/);
     });
   }
 });
@@ -106,12 +90,13 @@ describe('o que NÃO foi migrado, e por quê', () => {
     assert.ok(!/^\s{2}getProduto,$/m.test(api), 'ainda exportado');
   });
 
-  test('o CAS de estoque continua no legado — é a 0.6D, e está pausada', () => {
-    // Registrado aqui de propósito: depois desta etapa, o que sobra de
-    // `produtos` sob `anon` é exatamente isto. Se um dia sumir daqui sem a
-    // 0.6D ter acontecido, é porque alguém migrou o estoque sem o portão.
+  test('o ajuste de estoque vai pelo servidor, numa transação, com chave', () => {
+    // As três tabelas (produtos.estoque, produto_estoque, estoque_movimentacoes)
+    // andam juntas em `pdv_ajustar_estoque_v1`. A chave impede que reenviar o
+    // mesmo ajuste mova o estoque duas vezes.
     const fn = corpoDe('_ajustarEstoqueCAS');
-    assert.match(fn, /supabase\.from\('produtos'\)/);
-    assert.ok(!/chamarProtegida/.test(fn), 'o estoque foi migrado sem a 0.6D');
+    assert.match(fn, /\/api\/pdv\/estoque\/movimentar/);
+    assert.match(fn, /idempotency_key: chave/);
+    assert.ok(!/supabase\./.test(fn));
   });
 });

@@ -88,8 +88,6 @@ contextBridge.exposeInMainWorld('pdv', {
     getAbertos: (clienteRemoteId) => ipcRenderer.invoke('creditos:getAbertos', clienteRemoteId),
     resumo: (clienteRemoteId) => ipcRenderer.invoke('creditos:resumo', clienteRemoteId),
     atualizarDoCliente: (clienteRemoteId) => ipcRenderer.invoke('creditos:atualizarDoCliente', clienteRemoteId),
-    receber: (remoteId, valorPago, saldoAtual, obs) =>
-      ipcRenderer.invoke('creditos:receber', remoteId, valorPago, saldoAtual, obs),
     criarCredito: (clienteRemoteId, nome, tel, valor, obs) =>
       ipcRenderer.invoke('creditos:criar', clienteRemoteId, nome, tel, valor, obs),
   },
@@ -172,8 +170,6 @@ contextBridge.exposeInMainWorld('pdv', {
     listar:        (query)                               => ipcRenderer.invoke('carteira:listar', query),
     ultimoPgto:    (id)                                  => ipcRenderer.invoke('carteira:ultimoPgto', id),
     contasAbertas: (clienteId)                           => ipcRenderer.invoke('carteira:contasAbertas', clienteId),
-    pagar:         (id, forma, obs)                      => ipcRenderer.invoke('carteira:pagar', id, forma, obs),
-    pagarParcial:  (id, valorPago, valorOrig, forma, obs) => ipcRenderer.invoke('carteira:pagarParcial', id, valorPago, valorOrig, forma, obs),
     usarCredito:   (contaId, contaValor, creditoId, creditoSaldo, obs) => ipcRenderer.invoke('carteira:usarCredito', contaId, contaValor, creditoId, creditoSaldo, obs),
     receber:       (pedido)                              => ipcRenderer.invoke('carteira:receber', pedido),
   },

@@ -46,47 +46,16 @@ function ordemDe(nome) {
 const ESCRITAS = ['registrarCliente', 'atualizarClienteEndereco'];
 const LEITURAS = ['sincronizarClientes', 'sincronizarClientesMesclados'];
 
-describe('a rota autenticada vem antes do Supabase', () => {
+describe('só a rota autenticada — sem caminho pela chave anônima (1.26)', () => {
   for (const nome of [...ESCRITAS, ...LEITURAS]) {
-    test(nome + ' tenta a rota primeiro', () => {
-      const { rota, supabase } = ordemDe(nome);
-      assert.ok(rota > 0, nome + ' não chama a rota autenticada');
-      // `sincronizarClientesMesclados` e as escritas ainda têm o legado no
-      // fim. O que não pode é o legado vir ANTES — aí a rota seria enfeite.
-      if (supabase > 0) {
-        assert.ok(rota < supabase, nome + ': o Supabase é consultado antes da rota');
-      }
-    });
-  }
-});
-
-describe('cair no legado só pelos dois motivos de rollout', () => {
-  // Esta é a regra que impede a migração de virar uma porta dos fundos: um
-  // timeout é AMBÍGUO — o servidor pode ter gravado e a resposta ter se
-  // perdido. Tentar o legado nesse caso abriria a segunda linha, que é
-  // exatamente o que a rota existe para impedir. O certo é reenviar pela
-  // MESMA rota com a MESMA chave, e isso é o retry da fila.
-  for (const nome of [...ESCRITAS, ...LEITURAS]) {
-    test(nome + ': lista de fallback é exatamente sem_identidade + rota_desligada', () => {
+    test(nome + ' chama a rota e não tem plano B', () => {
       const fn = corpoDe(nome);
-      assert.match(fn, /rolloutNormal = \['sem_identidade', 'rota_desligada'\]/);
-      assert.match(fn, /if \(!rolloutNormal\.includes\(r\.motivo\)\)/);
-      assert.match(fn, /throw new Error/);
-    });
-
-    test(nome + ': o fallback é CONTADO, não silencioso', () => {
-      // Sem isto, "fallback" é uma palavra num comentário. Com isto é uma
-      // linha em `pdv_operacoes`, e é esse número que autoriza ou barra o
-      // corte do `anon`.
-      //
-      // As duas formas valem: as escritas contam por entidade
-      // (`registrarFallback` direto, uma linha por cliente), e as leituras
-      // contam uma vez por dia — elas rodam a cada ciclo de sync, e reportar
-      // por ciclo seria requisição sem informação nova.
-      assert.match(
-        corpoDe(nome),
-        /registrarFallback\('clientes\.|_reportarFallbackDiario\('clientes\./,
-      );
+      assert.ok(fn.includes('chamarProtegida'), nome + ' não chama a rota autenticada');
+      assert.ok(!/supabase\./.test(fn), nome + ' voltou a falar direto com o Supabase');
+      assert.ok(!/registrarFallback|_reportarFallbackDiario|rolloutNormal/.test(fn), nome + ' ainda tem fallback');
+      // Qualquer recusa LANÇA: a fila tenta de novo pela MESMA rota, com a
+      // MESMA chave — a única saída segura de um timeout ambíguo.
+      assert.match(fn, /if \(!r\.ok\) throw new Error/);
     });
   }
 });
@@ -102,7 +71,7 @@ describe('o cadastro é idempotente pelo id que nasce em disco', () => {
     // O servidor usa sempre a empresa do token. O campo vai junto para que um
     // terminal operando em outra empresa (`empresa_estoque_id`) receba recusa
     // explícita em vez de gravar cadastro na empresa errada.
-    assert.match(corpoDe('registrarCliente'), /empresa_id: empresaId/);
+    assert.match(corpoDe('registrarCliente'), /empresa_id: empresaIdHint \|\| usuario\.empresa_estoque_id/);
   });
 
   test('a edição de endereço tem chave estável pelo conteúdo', () => {
@@ -121,13 +90,13 @@ describe('o que NÃO foi migrado, e por quê', () => {
     assert.ok(!/^\s{2}atualizarCliente,$/m.test(api), 'ainda exportado');
   });
 
-  test('unificação de estoque continua no legado, de propósito', () => {
-    // Com `unificar_estoque` o legado NÃO filtra por empresa; a rota filtra
-    // pela empresa do token. Usar a rota nesse caso entregaria menos gente do
-    // que hoje, sem erro nenhum — só cadastros parando de receber
-    // atualização. Enquanto não for decisão tomada, fica medido e no legado.
+  test('unificação de estoque pede os clientes do GRUPO à rota', () => {
+    // Com `unificar_estoque` o operador sempre enxergou os clientes das duas
+    // lojas. A rota filtra pela empresa do token; `grupo=1` pede o grupo
+    // inteiro, e o servidor só entrega empresas do mesmo grupo.
     for (const nome of LEITURAS) {
-      assert.match(corpoDe(nome), /!usuario\.unificar_estoque/);
+      assert.match(corpoDe(nome), /usuario\.unificar_estoque/);
+      assert.match(corpoDe(nome), /grupo/);
     }
   });
 });

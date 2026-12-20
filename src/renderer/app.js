@@ -237,6 +237,9 @@ const App = (() => {
     const terminalId = await window.pdv.config.get('config.terminal_id');
     const lt = document.getElementById('l-terminal');
     if (lt && terminalId) lt.value = terminalId;
+    // Terminal sem ativação não consegue entrar online desde a 1.26: o
+    // código de ativação aparece aqui mesmo, antes do login.
+    Login.carregarAtivacao().catch(() => {});
   }
 
   async function logout() {

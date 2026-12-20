@@ -106,11 +106,11 @@ function criarComandoOrcamento({ db, api, terminal, log = console }) {
     }
 
     if (r.tipo === 'legado') {
-      // Rollout: este terminal ainda não foi migrado para esta operação.
-      // O legado é permitido, mas NUNCA silencioso — é esta contagem que vai
-      // autorizar (ou barrar) o corte do `anon`.
-      await registrarFallback(acao, chave, r.motivo);
-      return await pelaRotaAntiga(orc, payload, acao, chave);
+      // Terminal sem ativação ou rota desligada. Até a 1.25 isso caía no
+      // caminho antigo (escrita direta pela chave anônima). Desde a 1.26 não
+      // há caminho antigo: fica na fila, com a MESMA chave, até a rota aceitar.
+      log.warn(`[ORC] Rota de orçamentos indisponível (${r.motivo}) — continua pendente`);
+      return { tipo: 'erro', motivo: r.motivo, erro: 'Rota de orçamentos indisponível para este terminal' };
     }
 
     // Transitório. Deixa na fila e tenta de novo com a MESMA chave: num
@@ -118,52 +118,6 @@ function criarComandoOrcamento({ db, api, terminal, log = console }) {
     // segundo documento.
     log.warn(`[ORC] Rota autenticada recusou (${r.motivo}): ${r.erro}`);
     return { tipo: 'erro', motivo: r.motivo, erro: r.erro };
-  }
-
-  async function registrarFallback(acao, chave, motivo) {
-    try {
-      await terminal.registrarFallback(`orcamentos.${acao}`, chave, motivo || 'nao_informado');
-    } catch (e) {
-      // Perder o registro do fallback não pode virar um segundo problema em
-      // cima do primeiro. Mas fica no log local.
-      log.warn('[ORC] Não consegui registrar o fallback:', e.message);
-    }
-  }
-
-  /** O caminho antigo, agora chamado de um lugar só e sempre precedido do aviso. */
-  async function pelaRotaAntiga(orc, payload, acao, chave) {
-    try {
-      if (acao === 'cancelar') {
-        if (orc.remote_id) await api.atualizarStatusOrcamento(orc.remote_id, 'cancelado');
-      } else if (!orc.remote_id) {
-        const res = await api.sincronizarOrcamento(api.montarPayloadOrcamentoRemoto(payload));
-        if (res && res.id) {
-          // O legado gera o id no servidor. Guardamos como `remote_id` — e é
-          // exatamente por isso que `orcamento_id_efetivo` existe: da próxima
-          // vez, a rota nova vai localizar ESTE documento em vez de criar outro.
-          //
-          // O numero tambem e do servidor aqui: o insert legado devolve a
-          // linha gravada. Reconciliar nos dois caminhos e o que impede que a
-          // divergencia volte pelo lado que ainda usa o `anon`.
-          db.orcamentos.confirmarSincronizacao(orc.id, {
-            remote_id: res.id, revisao: null, numero: res.numero,
-          });
-        }
-      } else {
-        await api.atualizarOrcamento(orc.remote_id, {
-          cliente_nome: payload.cliente_nome, subtotal: payload.subtotal,
-          desconto: payload.desconto, total: payload.total,
-          observacao: payload.observacao, validade_dias: payload.validade_dias,
-          itens: payload.itens,
-        });
-        db.orcamentos.confirmarSincronizacao(orc.id, { remote_id: orc.remote_id, revisao: null });
-      }
-      db.sync.concluirPendentesDeOrcamento(orc.id);
-      return { tipo: 'legado', chave };
-    } catch (e) {
-      log.warn('[ORC] Caminho antigo também falhou:', e.message);
-      return { tipo: 'erro', motivo: 'legado_falhou', erro: e.message };
-    }
   }
 
   /**
@@ -221,7 +175,6 @@ function criarComandoOrcamento({ db, api, terminal, log = console }) {
       // Sem rota autenticada nao ha como agir sobre documento alheio com
       // garantia de revisao. O legado nao valida revisao nenhuma, entao usa-lo
       // aqui seria sobrescrever a edicao de outro terminal em silencio.
-      await registrarFallback(op.acao, op.op_chave, r.motivo);
       log.warn(`[ORC] Documento alheio exige rota autenticada (${r.motivo}) — recusado`);
       return { tipo: 'indisponivel', motivo: r.motivo };
     }

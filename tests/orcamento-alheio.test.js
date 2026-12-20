@@ -137,7 +137,8 @@ describe('8. revisão divergente = 409, sem overwrite', () => {
 
     assert.equal(r.tipo, 'indisponivel');
     assert.deepEqual(api.legado, [], 'recusa em vez de arriscar');
-    assert.equal(term.fallbacks.length, 1, 'e o fallback é contado');
+    // Desde a 1.26 não há caminho antigo a contar: é só recusa.
+    assert.equal(term.fallbacks.length, 0);
   });
 });
 

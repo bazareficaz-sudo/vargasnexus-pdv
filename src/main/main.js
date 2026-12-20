@@ -505,20 +505,6 @@ ipcMain.handle('creditos:criar', async (_, clienteRemoteId, clienteNome, cliente
   }
 });
 
-ipcMain.handle('creditos:receber', async (_, remoteId, valorPago, saldoAtual, observacao) => {
-  const novoSaldo = Math.max(0, saldoAtual - valorPago);
-  const novoStatus = novoSaldo <= 0 ? 'usado_totalmente' : 'usado_parcialmente';
-  // Atualizar local imediatamente
-  db.creditosCliente.atualizarSaldo(remoteId, novoSaldo, novoStatus);
-  // Sincronizar com Base44
-  try {
-    await api.receberCreditoCliente(remoteId, novoSaldo, novoStatus, observacao);
-  } catch (err) {
-    console.error('[CREDITO] Erro ao sincronizar recebimento:', err.message);
-  }
-  return { novoSaldo, novoStatus };
-});
-
 // Vendas
 ipcMain.handle('vendas:registrar', (_, venda) => {
   const terminalId = store.get('config.terminal_id') || '';
@@ -596,19 +582,9 @@ ipcMain.handle('orcamentos:lerAlheio', async (_, orcamentoId) => {
   if (r.tipo === 'offline' || r.tipo === 'nao_encontrado') return r;
 
   if (r.tipo === 'legado') {
-    // Terminal ainda nao migrado: cai no caminho antigo, contado como sempre.
-    // Ele NAO garante o par cabecalho+itens — sao duas consultas — entao o
-    // snapshot vem marcado, e a acao cruzada nao e oferecida em cima dele.
-    try {
-      await terminal.registrarFallback('orcamentos.ler', `ler:${orcamentoId}`, r.motivo);
-    } catch (e) { console.warn('[ORC] Não consegui registrar o fallback de leitura:', e.message); }
-    try {
-      const orc = await api.getOrcamentoCloud(orcamentoId);
-      if (!orc) return { tipo: 'nao_encontrado' };
-      return { tipo: 'ok', dados: orc, origem: 'legado' };
-    } catch (e) {
-      return { tipo: 'offline', erro: e.message };
-    }
+    // Sem ativação ou sem a rota liberada. Desde a 1.26 não há leitura pelo
+    // caminho antigo: a tela diz que não deu, em vez de ler pela chave anônima.
+    return { tipo: 'erro', erro: 'Este terminal não tem acesso aos orçamentos do servidor' };
   }
   return { tipo: 'erro', erro: r.erro || 'Falha ao carregar o orçamento' };
 });
@@ -1263,28 +1239,6 @@ ipcMain.handle('carteira:receber', async (_, pedido) => {
   } catch (err) {
     console.warn('[CARTEIRA] Recebimento não registrado:', err.message);
     return { ok: false, offline: true, loteId, motivo: err.message };
-  }
-});
-
-ipcMain.handle('carteira:pagar', async (_, contaId, forma, obs) => {
-  db.contasReceber.marcarPago(contaId, forma, obs);
-  try {
-    await api.pagarContaReceber(contaId, forma, obs);
-    return { ok: true };
-  } catch (err) {
-    return { ok: true, offline: true };
-  }
-});
-
-ipcMain.handle('carteira:pagarParcial', async (_, contaId, valorPago, valorOriginal, forma, obs) => {
-  const valorRestante = Math.round((valorOriginal - valorPago) * 100) / 100;
-  const obsCompleta = `Pgto parcial R$ ${valorPago.toFixed(2)} (${forma})${obs ? ' — ' + obs : ''}`;
-  db.contasReceber.atualizarValor(contaId, valorRestante, obsCompleta);
-  try {
-    await api.pagarContaReceberParcial(contaId, valorPago, valorOriginal, forma, obs);
-    return { ok: true, valorRestante };
-  } catch (err) {
-    return { ok: true, offline: true, valorRestante };
   }
 });
 
