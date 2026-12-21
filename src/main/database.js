@@ -9,6 +9,7 @@ const path = require('path');
 const { app } = require('electron');
 const { v4: uuidv4 } = require('uuid');
 const { normalizarGrupoSimilar } = require('./similares');
+const { lerEtiquetaBalanca, quantidadeDaEtiqueta, normalizarCodigoBalanca } = require('./balanca');
 const orcSql = require('./orcamentoSql');
 const { exigirCriacaoReconciliada } = require('./protocoloVenda');
 const { comporDaVendaLocal, validarComposicao, ehEstritamenteLocal, creditoClienteUsado } = require('./pagamentoVenda');
@@ -617,6 +618,14 @@ function runMigrations() {
   // linhas nulas seria peso de escrita em todo sync por nada.
   db.exec('CREATE INDEX IF NOT EXISTS idx_produtos_grupo_similar ON produtos(grupo_similar) WHERE grupo_similar IS NOT NULL');
 
+  // ETIQUETA DE BALANCA (1.27) — o codigo do produto na balanca (PLU). Mesmo
+  // motivo do grupo_similar para ser explicito: sem a coluna, a etiqueta
+  // simplesmente nunca acharia produto.
+  if (!colunasDe('produtos').has('codigo_balanca')) {
+    db.exec('ALTER TABLE produtos ADD COLUMN codigo_balanca INTEGER');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_produtos_codigo_balanca ON produtos(codigo_balanca) WHERE codigo_balanca IS NOT NULL');
+
   // De onde veio o item: `compre_junto` quando o vendedor clicou na sugestao.
   // Null em tudo o que ja existe, que e a verdade — nao da para saber de
   // onde vieram os itens de antes, e inventar 'manual' seria afirmar isso.
@@ -987,6 +996,37 @@ const produtos = {
     `).get(id);
   },
 
+  // ETIQUETA DE BALANCA (1.27). O codigo bipado nao e de produto nenhum, mas
+  // carrega o codigo na balanca (PLU) e o preco (ou peso) da embalagem.
+  //
+  //   null                       → nao e etiqueta (ou e EAN de um produto):
+  //                                a busca normal segue
+  //   { leitura, produto: null } → e etiqueta, mas nenhum produto ativo tem
+  //                                esse codigo na balanca
+  //   { leitura, produto, quantidade }
+  //
+  // O EAN exato vem antes de proposito — codigo interno tambem comeca com 2.
+  porEtiquetaBalanca(codigo, cfg) {
+    const c = String(codigo ?? '').trim();
+    const leitura = lerEtiquetaBalanca(c, cfg);
+    if (!leitura) return null;
+    const filtroBase = 'p.ativo = 1 AND p.disponivel_pdv = 1';
+    const temEan = db.prepare(`SELECT 1 FROM produtos p WHERE p.ean = ? AND ${filtroBase} LIMIT 1`).get(c);
+    if (temEan) return null;
+    const produto = db.prepare(`
+      SELECT p.*, e.quantidade as estoque, pl.codigo_legivel as localizacao
+      FROM produtos p
+      LEFT JOIN estoque e ON e.produto_id = p.id
+      LEFT JOIN produto_localizacao pl ON pl.produto_id = p.id
+      WHERE p.codigo_balanca = ? AND ${filtroBase} LIMIT 1
+    `).get(leitura.plu) || null;
+    return {
+      leitura,
+      produto,
+      quantidade: produto ? quantidadeDaEtiqueta(leitura, produto.preco_venda) : null,
+    };
+  },
+
   getByEan(ean) {
     return db.prepare(`
       SELECT p.*, e.quantidade as estoque, pl.codigo_legivel as localizacao
@@ -1074,8 +1114,8 @@ const produtos = {
        unidade, categoria, marca, foto_url, ativo, disponivel_pdv, permite_fracao,
        ncm, cfop, icms_cst, icms_origem, pis_cst, cofins_cst, tags,
        preco_promocional, promocao_ativa, promocao_inicio, promocao_fim, grupo_similar,
-       updated_at, synced_at, sync_status)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       codigo_balanca, updated_at, synced_at, sync_status)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     `);
     // UPDATE que preserva campos fiscais locais quando pendentes
     const stmtUpdate = db.prepare(`
@@ -1093,6 +1133,7 @@ const produtos = {
         tags       = ?,
         preco_promocional = ?, promocao_ativa = ?, promocao_inicio = ?, promocao_fim = ?,
         grupo_similar = ?,
+        codigo_balanca = ?,
         updated_at = ?, synced_at = ?,
         sync_status = CASE WHEN sync_status = 'pending' THEN 'pending' ELSE 'synced' END
       WHERE remote_id = ?
@@ -1126,6 +1167,7 @@ const produtos = {
         // espaco a mais digitado no cadastro nao pode separar o produto dos
         // seus similares sem ninguem perceber.
         const grupoSimilar = normalizarGrupoSimilar(p.grupo_similar);
+        const codigoBalanca = normalizarCodigoBalanca(p.codigo_balanca);
 
         stmtInsert.run(
           localId, p.id,
@@ -1139,7 +1181,7 @@ const produtos = {
           p.permite_fracao ? 1 : 0,
           ncm, cfop, icmsCst, icmsOri, pisCst, cofCst, tagsJson,
           precoPromo, promoAtiva, promoInicio, promoFim, grupoSimilar,
-          p.updated_at || now, now, 'synced'
+          codigoBalanca, p.updated_at || now, now, 'synced'
         );
 
         stmtUpdate.run(
@@ -1153,6 +1195,7 @@ const produtos = {
           p.permite_fracao ? 1 : 0,
           ncm, cfop, icmsCst, icmsOri, pisCst, cofCst, tagsJson,
           precoPromo, promoAtiva, promoInicio, promoFim, grupoSimilar,
+          codigoBalanca,
           p.updated_at || now, now,
           p.id
         );

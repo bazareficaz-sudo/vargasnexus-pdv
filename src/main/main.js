@@ -412,6 +412,9 @@ ipcMain.handle('sugestoes:maisVendidos', (_, ids) => db.sugestoes.maisVendidos(i
 
 // Produtos
 ipcMain.handle('produtos:buscar', (_, query) => db.produtos.buscar(query));
+// Etiqueta da balanca (1.27). O formato vem do store (desce no sync): o bip
+// e reconhecido sem ir a rede.
+ipcMain.handle('produtos:etiquetaBalanca', (_, codigo) => db.produtos.porEtiquetaBalanca(codigo, store.get('config.balanca')));
 ipcMain.handle('produtos:buscarGestao', (_, query) => db.produtos.buscarGestao(query));
 ipcMain.handle('produtos:getById', (_, id) => db.produtos.getById(id));
 ipcMain.handle('produtos:getByEan', (_, ean) => db.produtos.getByEan(ean));

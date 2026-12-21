@@ -348,13 +348,14 @@ describe('o catalogo pede o campo novo', () => {
   const API = fs.readFileSync(path.resolve(__dirname, '../src/main/api.js'), 'utf8');
   const SYNC = fs.readFileSync(path.resolve(__dirname, '../src/main/sync.js'), 'utf8');
 
-  test('a rota de produtos manda campos=v2', () => {
-    assert.match(API, /new URLSearchParams\(\{ pagina: String\(pagina\), campos: 'v2' \}\)/);
+  // v3 (1.27) = v2 + codigo_balanca: o grupo continua vindo.
+  test('a rota de produtos manda campos=v3 (que inclui o grupo)', () => {
+    assert.match(API, /new URLSearchParams\(\{ pagina: String\(pagina\), campos: 'v3' \}\)/);
   });
 
   test('a de clientes NAO manda — o parametro é so do catalogo', () => {
     const clientes = API.slice(API.indexOf('api/pdv/clientes') - 2000);
-    assert.doesNotMatch(clientes, /campos: 'v2'/);
+    assert.doesNotMatch(clientes, /campos: 'v[23]'/);
   });
 
   test('o mapeamento carrega o grupo', () => {

@@ -127,7 +127,8 @@ describe('e a loja nao perdeu nada do que ja tinha', () => {
     ['rodape do cupom', 'mensagemDoCupom'],
     ['mensagem da empresa', 'cupom_mensagem_empresa'],
     ['origem da sugestao', 'origem_sugestao'],
-    ['catalogo campos=v2', "campos: 'v2'"],
+    ['catalogo campos=v3', "campos: 'v3'"],
+    ['etiqueta da balanca', '_tentarEtiquetaBalanca'],
     // O caixa no terminal entrou DEPOIS da unificacao, e entra aqui pelo mesmo
     // motivo que o resto: um merge futuro nao pode largar a tela pelo caminho.
     ['caixa: a tela', 'Caixa.formSaida'],

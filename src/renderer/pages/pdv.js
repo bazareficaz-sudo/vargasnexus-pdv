@@ -449,6 +449,7 @@ const PDV = (() => {
     const box = document.getElementById('pdv-results');
     if (!val.trim()) { box.style.display = 'none'; return; }
     searchTimeout = setTimeout(async () => {
+      if (await _tentarEtiquetaBalanca(val)) return;
       searchResults = await window.pdv.produtos.buscar(val);
       if (!searchResults.length) {
         const valSafe = val.replace(/'/g, "\\'");
@@ -532,6 +533,15 @@ const PDV = (() => {
       items[searchHighlight]?.scrollIntoView({ block: 'nearest' });
     } else if (e.key === 'Enter') {
       e.preventDefault();
+      // Etiqueta da balanca: o leitor manda o Enter milissegundos depois do
+      // ultimo digito, antes de a busca com espera rodar — e `searchResults`
+      // ainda seria o da busca anterior. Resolve aqui, na hora.
+      const valorBusca = document.getElementById('pdv-search')?.value || '';
+      if (/^\d{13}$/.test(valorBusca.trim())) {
+        clearTimeout(searchTimeout);
+        _tentarEtiquetaBalanca(valorBusca).then(foi => { if (!foi) onSearch(valorBusca); });
+        return;
+      }
       if (searchHighlight >= 0 && searchResults[searchHighlight]) {
         escolherDaLista(searchResults[searchHighlight]);
       } else if (searchResults.length === 1) {
@@ -550,6 +560,72 @@ const PDV = (() => {
     } else if (e.key === 'Escape') {
       document.getElementById('pdv-results').style.display = 'none';
       searchHighlight = -1;
+    }
+  }
+
+  // ─── Etiqueta da balança (1.27) ──────────────────────────────
+  //
+  // A balanca imprime um EAN-13 com o codigo do produto na balanca e o
+  // preco (ou peso) da embalagem. Bipou → o produto entra no carrinho com a
+  // quantidade da etiqueta, sem painel de quantidade: e assim no PDV web.
+  // O formato e da loja (Configuracoes → PDV → Balanca, no sistema web).
+  //
+  // Duas entradas chegam aqui com o mesmo codigo — o Enter do leitor e a
+  // busca com espera. A trava faz o segundo nao lancar outra embalagem.
+  let _etiquetaEmCurso = null;
+
+  async function _tentarEtiquetaBalanca(val) {
+    const codigo = String(val || '').trim();
+    if (!/^\d{13}$/.test(codigo) || !window.pdv.produtos.etiquetaBalanca) return false;
+    if (_etiquetaEmCurso === codigo) return true;
+    _etiquetaEmCurso = codigo;
+    try {
+      let r = null;
+      try { r = await window.pdv.produtos.etiquetaBalanca(codigo); }
+      catch (err) { console.warn('[BALANCA] falha ao ler etiqueta:', err.message); return false; }
+      if (!r) return false;
+
+      const campo = document.getElementById('pdv-search');
+      // O operador ja digitou outra coisa enquanto o banco respondia.
+      if (campo && campo.value.trim() !== codigo) return true;
+      const limpar = () => {
+        clearTimeout(searchTimeout);
+        searchResults = [];
+        searchHighlight = -1;
+        document.getElementById('pdv-results').style.display = 'none';
+        if (campo) { campo.value = ''; campo.focus(); }
+      };
+
+      if (!r.produto) {
+        limpar();
+        Toast.show(`Etiqueta da balança com código ${r.leitura.plu}, mas nenhum produto ativo tem esse código na balança. Confira o cadastro do produto.`, 'error');
+        return true;
+      }
+      const p = r.produto;
+      const qtd = Number(r.quantidade);
+      if (!(qtd > 0)) {
+        limpar();
+        Toast.show(`${p.nome}: sem preço de venda, não dá para calcular o peso da etiqueta.`, 'error');
+        return true;
+      }
+      const permiteNegativo = await window.pdv.config.get('config.vender_estoque_negativo') === true;
+      if (!permiteNegativo && qtd > (Number(p.estoque) || 0)) {
+        limpar();
+        Toast.show(`Estoque insuficiente de ${p.nome}. Disponível: ${p.estoque ?? 0}`, 'error');
+        return true;
+      }
+      limpar();
+      addToCartConfirmado(p, qtd, p.preco_venda);
+      const qtdTexto = qtd.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+      Toast.show(`⚖️ ${qtdTexto} ${p.unidade || 'KG'} · ${p.nome}`, 'success');
+      showProductImage(p);
+      window.pdv.telaCliente?.produto({
+        nome: p.nome, preco_venda: p.preco_venda,
+        foto_url: p.foto_url || null, sku: p.sku || null,
+      });
+      return true;
+    } finally {
+      _etiquetaEmCurso = null;
     }
   }
 
