@@ -58,6 +58,7 @@ contextBridge.exposeInMainWorld('pdv', {
     buscarGestao: (query) => ipcRenderer.invoke('produtos:buscarGestao', query),
     getById: (id) => ipcRenderer.invoke('produtos:getById', id),
     getByEan: (ean) => ipcRenderer.invoke('produtos:getByEan', ean),
+    etiquetaBalanca: (codigo) => ipcRenderer.invoke('produtos:etiquetaBalanca', codigo),
     // As outras marcas do mesmo item, do SQLite — por isso funciona offline.
     similares: (grupo) => ipcRenderer.invoke('produtos:similares', grupo),
     // O Compre Junto devolve so ids; o catalogo local completa o resto.

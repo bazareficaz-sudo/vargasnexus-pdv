@@ -143,6 +143,7 @@ async function syncNow(win) {
     await syncDownContasReceber();
     await syncDownConfigDesconto();
     await syncDownConfigTermometro();
+    await syncDownConfigBalanca();
     await syncDownEnderecos();
     await syncDownUrlImpressao();
     await syncDownConfigCupom();
@@ -195,6 +196,8 @@ function mapProduto(p) {
     // Rotulo que junta o mesmo item de marcas diferentes. Desce no caminho
     // legado (`select(*)`) e, na rota autenticada, so com `?campos=v2`.
     grupo_similar: p.grupo_similar ?? null,
+    // Codigo do produto na balanca (PLU da etiqueta). So com `?campos=v3`.
+    codigo_balanca: p.codigo_balanca ?? null,
     foto_url:    p.foto_url    || null,
     ativo:          p.ativo !== false,
     disponivel_pdv: p.disponivel_pdv !== false,
@@ -272,6 +275,11 @@ async function syncDownProdutos() {
   const forcarBackfillGrupo = !store.get('sync.produtos_grupo_similar_backfill_v1');
   if (forcarBackfillGrupo) ultimaSync = null;
 
+  // E para `codigo_balanca` (1.27): produto que ganhou codigo de balanca
+  // antes desta versao so chegaria ao terminal se fosse editado de novo.
+  const forcarBackfillBalanca = !store.get('sync.produtos_codigo_balanca_backfill_v1');
+  if (forcarBackfillBalanca) ultimaSync = null;
+
   // Rede de segurança: se o catálogo local ficou muito menor que o remoto
   // (limpeza de dados legados, corrupção, etc.), o sync incremental nunca
   // resgataria os produtos que sumiram localmente — o updated_at deles no
@@ -302,6 +310,7 @@ async function syncDownProdutos() {
   store.set('sync.ultima_sync_produtos', inicioSync);
   if (forcarBackfillPromo) store.set('sync.produtos_promo_backfill_v1', true);
   if (forcarBackfillGrupo) store.set('sync.produtos_grupo_similar_backfill_v1', true);
+  if (forcarBackfillBalanca) store.set('sync.produtos_codigo_balanca_backfill_v1', true);
   const modo = ultimaSync ? 'incremental' : 'completo';
   console.log(`[SYNC] Produtos: ${totalSalvos} sincronizados (${modo})`);
 
@@ -579,6 +588,22 @@ async function syncDownPoliticaFiscal() {
     }
   } catch (err) {
     console.warn('[SYNC] Politica fiscal: erro (nao critico):', err.message);
+  }
+}
+
+// Formato da etiqueta da balanca (Configuracoes → PDV → Balanca no web).
+// Guardado no store porque a busca le na hora do bip, sem rede.
+async function syncDownConfigBalanca() {
+  try {
+    const bruto = await api.sincronizarConfigBalanca();
+    if (bruto === undefined) return;
+    const cfg = require('./balanca').normalizarConfigBalanca(bruto);
+    if (JSON.stringify(cfg) !== JSON.stringify(store.get('config.balanca'))) {
+      store.set('config.balanca', cfg);
+      console.log('[SYNC] Formato da etiqueta da balanca atualizado');
+    }
+  } catch (err) {
+    console.warn('[SYNC] Balanca: erro (nao critico):', err.message);
   }
 }
 

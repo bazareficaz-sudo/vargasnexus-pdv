@@ -119,8 +119,10 @@ async function sincronizarProdutos(ultimaSync = null, onBatch = null) {
   let total = 0;
 
   while (true) {
-    // `campos=v2` pede `grupo_similar` (os similares de outras marcas).
-    const qs = new URLSearchParams({ pagina: String(pagina), campos: 'v2' });
+    // `campos=v3` pede `grupo_similar` (os similares de outras marcas) e
+    // `codigo_balanca` (o codigo do produto na etiqueta da balanca). Servidor
+    // que nao conhece v3 responde como sem `campos` — o sync nao quebra.
+    const qs = new URLSearchParams({ pagina: String(pagina), campos: 'v3' });
     if (ultimaSync) qs.set('desde', ultimaSync);
     const r = await terminal.chamarProtegida(`/api/pdv/produtos?${qs}`, null, { metodo: 'GET' });
     if (!r.ok) throw new Error(`Rota autenticada de produtos recusou (${r.motivo}): ${r.erro}`);
@@ -883,6 +885,15 @@ async function sincronizarConfigDesconto() {
   } catch (e) { console.warn('[ConfigDesconto]', e.message); return []; }
 }
 
+// Formato da etiqueta da balanca da loja. `undefined` = nao deu para
+// perguntar (rede, servidor antigo): quem chama mantem o que tem guardado.
+async function sincronizarConfigBalanca() {
+  try {
+    const d = await _lerDados('config_balanca');
+    return d && typeof d === 'object' && 'balanca' in d ? d.balanca : undefined;
+  } catch (e) { console.warn('[ConfigBalanca]', e.message); return undefined; }
+}
+
 async function sincronizarConfigTermometro() {
   try {
     return (await _lerDados('saude_config')).saude_config || null;
@@ -1200,6 +1211,7 @@ module.exports = {
   listarFaltasRemoto,
   sincronizarConfigDesconto,
   sincronizarConfigTermometro,
+  sincronizarConfigBalanca,
   sincronizarEnderecosProdutos,
   atualizarUrlImpressao,
   buscarUrlImpressao,
