@@ -609,14 +609,18 @@ async function syncDownConfigBalanca() {
 }
 
 // Tela do cliente (Configuracoes → PDV → Tela do cliente no web): mostrar ou
-// nao produto de destaque sem estoque no carrossel. Padrao: nao mostrar.
+// nao produto de destaque sem estoque (padrao: nao) e sem foto (padrao: sim).
 async function syncDownConfigTelaCliente() {
   try {
-    const mostrar = await api.sincronizarConfigTelaCliente();
-    if (mostrar === undefined) return;
-    if (store.get('config.tela_cliente_sem_estoque') !== mostrar) {
-      store.set('config.tela_cliente_sem_estoque', mostrar);
-      console.log('[SYNC] Tela do cliente: sem estoque', mostrar ? 'aparece' : 'fica de fora');
+    const cfg = await api.sincronizarConfigTelaCliente();
+    if (cfg === undefined) return;
+    if (store.get('config.tela_cliente_sem_estoque') !== cfg.semEstoque) {
+      store.set('config.tela_cliente_sem_estoque', cfg.semEstoque);
+      console.log('[SYNC] Tela do cliente: sem estoque', cfg.semEstoque ? 'aparece' : 'fica de fora');
+    }
+    if (store.get('config.tela_cliente_sem_foto') !== cfg.semFoto) {
+      store.set('config.tela_cliente_sem_foto', cfg.semFoto);
+      console.log('[SYNC] Tela do cliente: sem foto', cfg.semFoto ? 'aparece' : 'fica de fora');
     }
   } catch (err) {
     console.warn('[SYNC] Tela do cliente: erro (nao critico):', err.message);

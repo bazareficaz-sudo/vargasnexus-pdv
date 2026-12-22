@@ -241,9 +241,11 @@ function _dadosIdleTelaCliente() {
   const intervaloSeg = store.get('config.tela_cliente_intervalo_segundos') || 8;
   let produtos = [];
   // Sem estoque só entra se a gestão permitir (Configurações → PDV → Tela do
-  // cliente). Desce pelo sync em `config.tela_cliente_sem_estoque`.
+  // cliente). Desce pelo sync em `config.tela_cliente_*`.
   const mostrarSemEstoque = store.get('config.tela_cliente_sem_estoque') === true;
-  try { produtos = db.produtos.destaque(tag, 20, mostrarSemEstoque); } catch (e) { console.warn('[TELA-CLIENTE] Erro ao buscar produtos de destaque:', e.message); }
+  // Sem foto aparece, a não ser que a gestão desmarque (padrão de sempre).
+  const mostrarSemFoto = store.get('config.tela_cliente_sem_foto') !== false;
+  try { produtos = db.produtos.destaque(tag, 20, mostrarSemEstoque, mostrarSemFoto); } catch (e) { console.warn('[TELA-CLIENTE] Erro ao buscar produtos de destaque:', e.message); }
   return { produtos, intervaloSeg, tag };
 }
 

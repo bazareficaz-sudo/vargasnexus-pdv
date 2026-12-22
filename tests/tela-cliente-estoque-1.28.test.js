@@ -21,11 +21,13 @@ describe('o caminho da opcao ate o carrossel', () => {
   test('a opcao desce pelo config_tela_cliente e fica no store', () => {
     assert.match(ler('api.js'), /_lerDados\('config_tela_cliente'\)/);
     assert.match(ler('sync.js'), /await syncDownConfigTelaCliente\(\);/);
-    assert.match(ler('sync.js'), /store\.set\('config\.tela_cliente_sem_estoque', mostrar\)/);
+    assert.match(ler('sync.js'), /store\.set\('config\.tela_cliente_sem_estoque', cfg\.semEstoque\)/);
+    assert.match(ler('sync.js'), /store\.set\('config\.tela_cliente_sem_foto', cfg\.semFoto\)/);
   });
   test('o carrossel le a opcao, e o padrao e esconder', () => {
     assert.match(ler('main.js'), /store\.get\('config\.tela_cliente_sem_estoque'\) === true/);
-    assert.match(ler('main.js'), /db\.produtos\.destaque\(tag, 20, mostrarSemEstoque\)/);
+    assert.match(ler('main.js'), /store\.get\('config\.tela_cliente_sem_foto'\) !== false/);
+    assert.match(ler('main.js'), /db\.produtos\.destaque\(tag, 20, mostrarSemEstoque, mostrarSemFoto\)/);
   });
 });
 
@@ -79,6 +81,16 @@ suite('o carrossel no banco local', () => {
     const db = ambiente();
     db.produtos.upsertBatch([remoto('c1', 'Com estoque', 5), remoto('z1', 'Zerado', 0)]);
     assert.deepEqual(db.produtos.destaque('NOVIDADE', 20, true).map(p => p.nome).sort(), ['Com estoque', 'Zerado']);
+  });
+
+  test('sem foto aparece por padrao; com a opcao desligada, fica de fora', () => {
+    const db = ambiente();
+    db.produtos.upsertBatch([
+      remoto('f1', 'Com foto', 5, { foto_url: 'https://exemplo/f1.jpg' }),
+      remoto('s1', 'Sem foto', 5, { foto_url: null }),
+    ]);
+    assert.deepEqual(db.produtos.destaque('NOVIDADE').map(p => p.nome).sort(), ['Com foto', 'Sem foto']);
+    assert.deepEqual(db.produtos.destaque('NOVIDADE', 20, false, false).map(p => p.nome), ['Com foto']);
   });
 
   test('sem a tag nao entra, com ou sem estoque', () => {

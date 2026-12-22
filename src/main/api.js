@@ -894,12 +894,14 @@ async function sincronizarConfigBalanca() {
   } catch (e) { console.warn('[ConfigBalanca]', e.message); return undefined; }
 }
 
-// Tela do cliente (1.28): mostrar ou não destaque sem estoque no carrossel.
+// Tela do cliente (1.28): mostrar ou não destaque sem estoque / sem foto.
 // undefined = não deu para ler (servidor antigo ou sem rede): mantém o que há.
+// Devolve { semEstoque, semFoto }.
 async function sincronizarConfigTelaCliente() {
   try {
     const d = await _lerDados('config_tela_cliente');
-    return d && typeof d === 'object' && 'mostrar_sem_estoque' in d ? d.mostrar_sem_estoque === true : undefined;
+    if (!d || typeof d !== 'object' || !('mostrar_sem_estoque' in d)) return undefined;
+    return { semEstoque: d.mostrar_sem_estoque === true, semFoto: d.mostrar_sem_foto !== false };
   } catch (e) { console.warn('[ConfigTelaCliente]', e.message); return undefined; }
 }
 
