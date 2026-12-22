@@ -1217,16 +1217,21 @@ const produtos = {
   // "Mostrar produtos sem estoque na tela do cliente" (Configurações → PDV).
   // Vitrine do que não dá para vender só gera "tem esse?" — "acabou".
   // Soma por depósito: o estoque local tem uma linha por depósito.
-  destaque(tag, limite = 20, mostrarSemEstoque = false) {
+  //
+  // Produto sem foto aparece (ícone no lugar da imagem), a não ser que a
+  // gestão desmarque "Mostrar produtos sem foto".
+  destaque(tag, limite = 20, mostrarSemEstoque = false, mostrarSemFoto = true) {
     if (!tag) return [];
     const filtroEstoque = mostrarSemEstoque
       ? ''
       : 'AND (SELECT COALESCE(SUM(e.quantidade), 0) FROM estoque e WHERE e.produto_id = produtos.id) > 0';
+    const filtroFoto = mostrarSemFoto ? '' : "AND COALESCE(TRIM(foto_url), '') <> ''";
     return db.prepare(`
       SELECT nome, sku, preco_venda, foto_url
       FROM produtos
       WHERE ativo = 1 AND disponivel_pdv = 1 AND tags LIKE ?
         ${filtroEstoque}
+        ${filtroFoto}
       ORDER BY updated_at DESC LIMIT ?
     `).all(`%"${tag}"%`, limite);
   },
