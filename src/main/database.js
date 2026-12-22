@@ -1212,12 +1212,21 @@ const produtos = {
   // Produtos com a tag de destaque (ex: "NOVIDADE") — carrossel da Tela do
   // Cliente enquanto ociosa. tags é armazenado como JSON local; o LIKE
   // busca a string exata entre aspas, então "NOVO" não confunde com "NOVIDADE".
-  destaque(tag, limite = 20) {
+  //
+  // (1.28) Sem estoque fica de fora, a não ser que a gestão marque
+  // "Mostrar produtos sem estoque na tela do cliente" (Configurações → PDV).
+  // Vitrine do que não dá para vender só gera "tem esse?" — "acabou".
+  // Soma por depósito: o estoque local tem uma linha por depósito.
+  destaque(tag, limite = 20, mostrarSemEstoque = false) {
     if (!tag) return [];
+    const filtroEstoque = mostrarSemEstoque
+      ? ''
+      : 'AND (SELECT COALESCE(SUM(e.quantidade), 0) FROM estoque e WHERE e.produto_id = produtos.id) > 0';
     return db.prepare(`
       SELECT nome, sku, preco_venda, foto_url
       FROM produtos
       WHERE ativo = 1 AND disponivel_pdv = 1 AND tags LIKE ?
+        ${filtroEstoque}
       ORDER BY updated_at DESC LIMIT ?
     `).all(`%"${tag}"%`, limite);
   },

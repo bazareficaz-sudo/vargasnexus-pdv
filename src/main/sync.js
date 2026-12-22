@@ -144,6 +144,7 @@ async function syncNow(win) {
     await syncDownConfigDesconto();
     await syncDownConfigTermometro();
     await syncDownConfigBalanca();
+    await syncDownConfigTelaCliente();
     await syncDownEnderecos();
     await syncDownUrlImpressao();
     await syncDownConfigCupom();
@@ -604,6 +605,21 @@ async function syncDownConfigBalanca() {
     }
   } catch (err) {
     console.warn('[SYNC] Balanca: erro (nao critico):', err.message);
+  }
+}
+
+// Tela do cliente (Configuracoes → PDV → Tela do cliente no web): mostrar ou
+// nao produto de destaque sem estoque no carrossel. Padrao: nao mostrar.
+async function syncDownConfigTelaCliente() {
+  try {
+    const mostrar = await api.sincronizarConfigTelaCliente();
+    if (mostrar === undefined) return;
+    if (store.get('config.tela_cliente_sem_estoque') !== mostrar) {
+      store.set('config.tela_cliente_sem_estoque', mostrar);
+      console.log('[SYNC] Tela do cliente: sem estoque', mostrar ? 'aparece' : 'fica de fora');
+    }
+  } catch (err) {
+    console.warn('[SYNC] Tela do cliente: erro (nao critico):', err.message);
   }
 }
 

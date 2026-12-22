@@ -894,6 +894,15 @@ async function sincronizarConfigBalanca() {
   } catch (e) { console.warn('[ConfigBalanca]', e.message); return undefined; }
 }
 
+// Tela do cliente (1.28): mostrar ou não destaque sem estoque no carrossel.
+// undefined = não deu para ler (servidor antigo ou sem rede): mantém o que há.
+async function sincronizarConfigTelaCliente() {
+  try {
+    const d = await _lerDados('config_tela_cliente');
+    return d && typeof d === 'object' && 'mostrar_sem_estoque' in d ? d.mostrar_sem_estoque === true : undefined;
+  } catch (e) { console.warn('[ConfigTelaCliente]', e.message); return undefined; }
+}
+
 async function sincronizarConfigTermometro() {
   try {
     return (await _lerDados('saude_config')).saude_config || null;
@@ -1212,6 +1221,7 @@ module.exports = {
   sincronizarConfigDesconto,
   sincronizarConfigTermometro,
   sincronizarConfigBalanca,
+  sincronizarConfigTelaCliente,
   sincronizarEnderecosProdutos,
   atualizarUrlImpressao,
   buscarUrlImpressao,
