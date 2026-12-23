@@ -424,6 +424,9 @@ ipcMain.handle('produtos:buscarGestao', (_, query) => db.produtos.buscarGestao(q
 ipcMain.handle('produtos:getById', (_, id) => db.produtos.getById(id));
 ipcMain.handle('produtos:getByEan', (_, ean) => db.produtos.getByEan(ean));
 ipcMain.handle('produtos:total', () => db.produtos.total());
+// Caixa simples (plano Básico): a grade de botões de produto.
+ipcMain.handle('produtos:botoesCaixa', (_, fixados) => db.produtos.botoesCaixa(fixados));
+ipcMain.handle('produtos:daCategoria', (_, categoria) => db.produtos.daCategoria(categoria));
 ipcMain.handle('produtos:salvar', (_, produto) => db.produtos.salvar(produto));
 ipcMain.handle('produtos:atualizar', (_, id, dados) => db.produtos.atualizar(id, dados));
 

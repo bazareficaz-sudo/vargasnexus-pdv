@@ -145,6 +145,7 @@ async function syncNow(win) {
     await syncDownConfigTermometro();
     await syncDownConfigBalanca();
     await syncDownConfigTelaCliente();
+    await syncDownPlanoTerminal();
     await syncDownEnderecos();
     await syncDownUrlImpressao();
     await syncDownConfigCupom();
@@ -624,6 +625,21 @@ async function syncDownConfigTelaCliente() {
     }
   } catch (err) {
     console.warn('[SYNC] Tela do cliente: erro (nao critico):', err.message);
+  }
+}
+
+// Plano Básico → caixa no modo simples (1.29). A tela lê `config.modo_simples`
+// ao abrir e a cada troca de tela.
+async function syncDownPlanoTerminal() {
+  try {
+    const plano = await api.sincronizarPlanoTerminal();
+    if (plano === undefined) return;
+    if (store.get('config.modo_simples') !== plano.modoSimples) {
+      store.set('config.modo_simples', plano.modoSimples);
+      console.log('[SYNC] Modo simples', plano.modoSimples ? 'ligado (plano ' + plano.plano + ')' : 'desligado');
+    }
+  } catch (err) {
+    console.warn('[SYNC] Plano do terminal: erro (nao critico):', err.message);
   }
 }
 
