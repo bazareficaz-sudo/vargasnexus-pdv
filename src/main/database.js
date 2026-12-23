@@ -986,6 +986,53 @@ const produtos = {
     `).all(...ids);
   },
 
+  // ── Botões de produto do caixa simples (plano Básico, 1.29) ─────────
+  //
+  // O que aparece na grade de botões. "Meus botões" é a lista que o dono
+  // escolheu (ids locais, na ordem dele) completada pelos mais vendidos
+  // deste terminal nos últimos 30 dias, até `limite`. Os grupos são as
+  // categorias com mais produtos. Tudo do SQLite: funciona sem internet.
+  botoesCaixa(fixados = [], limite = 24) {
+    const base = `SELECT p.*, e.quantidade as estoque, pl.codigo_legivel as localizacao
+      FROM produtos p
+      LEFT JOIN estoque e ON e.produto_id = p.id
+      LEFT JOIN produto_localizacao pl ON pl.produto_id = p.id`;
+    const ativos = 'p.ativo = 1 AND p.disponivel_pdv = 1';
+    const ids = (Array.isArray(fixados) ? fixados : []).filter(x => typeof x === 'string').slice(0, limite);
+    const escolhidos = [];
+    if (ids.length) {
+      const linhas = db.prepare(`${base} WHERE ${ativos} AND p.id IN (${ids.map(() => '?').join(',')})`).all(...ids);
+      const porId = new Map(linhas.map(l => [l.id, l]));
+      for (const id of ids) if (porId.has(id)) escolhidos.push({ ...porId.get(id), fixado: 1 });
+    }
+    const desde = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
+    const vendidos = db.prepare(`${base}
+      JOIN (SELECT vi.produto_id, COUNT(*) AS vezes FROM venda_itens vi
+              JOIN vendas v ON v.id = vi.venda_id
+             WHERE v.created_at >= ? AND v.status != 'cancelada' AND vi.quantidade > 0
+             GROUP BY vi.produto_id) mv ON mv.produto_id = p.id
+      WHERE ${ativos}
+      ORDER BY mv.vezes DESC, p.nome
+      LIMIT ?`).all(desde, limite + ids.length);
+    const ja = new Set(escolhidos.map(p => p.id));
+    const meus = escolhidos.concat(vendidos.filter(p => !ja.has(p.id))).slice(0, limite);
+    const grupos = db.prepare(`SELECT p.categoria AS nome, COUNT(*) AS n FROM produtos p
+      WHERE ${ativos} AND p.categoria IS NOT NULL AND TRIM(p.categoria) != ''
+      GROUP BY p.categoria ORDER BY n DESC, p.categoria LIMIT 8`).all().map(g => g.nome);
+    return { meus, grupos };
+  },
+
+  daCategoria(categoria, limite = 24) {
+    return db.prepare(`
+      SELECT p.*, e.quantidade as estoque, pl.codigo_legivel as localizacao
+      FROM produtos p
+      LEFT JOIN estoque e ON e.produto_id = p.id
+      LEFT JOIN produto_localizacao pl ON pl.produto_id = p.id
+      WHERE p.ativo = 1 AND p.disponivel_pdv = 1 AND p.categoria = ?
+      ORDER BY p.nome LIMIT ?
+    `).all(String(categoria || ''), limite);
+  },
+
   getById(id) {
     return db.prepare(`
       SELECT p.*, e.quantidade as estoque, e.quantidade_minima, pl.codigo_legivel as localizacao

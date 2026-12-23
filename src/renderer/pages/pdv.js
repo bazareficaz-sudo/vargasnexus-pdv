@@ -79,6 +79,7 @@ const PDV = (() => {
 
   // ─── Render ────────────────────────────────────────────────────
   function render() {
+    if (window.MODO_SIMPLES) return renderSimples();
     return `
 <div class="pdv-layout">
   <!-- Coluna esquerda: busca + produto -->
@@ -93,35 +94,7 @@ const PDV = (() => {
       <div class="pdv-search-results" id="pdv-results" style="display:none"></div>
     </div>
 
-    <!-- Painel de confirmação Qty/Preço -->
-    <div id="pdv-qty-panel" style="display:none;flex-direction:column;gap:0;flex-shrink:0;border-bottom:1px solid var(--border);background:var(--bg2)">
-      <div style="padding:10px 16px 0">
-        <div id="qp-nome" style="font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
-        <div id="qp-info" style="font-size:11px;color:var(--text3);margin-top:2px"></div>
-        <div id="qp-promo" style="display:none;font-size:11px;font-weight:600;color:var(--accent);margin-top:4px;padding:4px 8px;background:var(--accent-bg);border-radius:6px"></div>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 16px">
-        <div>
-          <label style="font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--text3);display:block;margin-bottom:4px">Quantidade</label>
-          <input class="input" id="qp-qty" type="number" min="0.001" step="1" value="1"
-            style="font-size:18px;font-weight:700;text-align:center"
-            onkeydown="PDV.qpKeyDown(event,'qty')">
-        </div>
-        <div>
-          <label style="font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--text3);display:block;margin-bottom:4px">Preço Unit. (R$)</label>
-          <input class="input" id="qp-preco" type="number" min="0" step="0.01"
-            style="font-size:18px;font-weight:700;text-align:center;${podePermissao('alterar_preco_venda') ? '' : 'opacity:.45;pointer-events:none'}"
-            ${podePermissao('alterar_preco_venda') ? '' : 'readonly'}
-            onkeydown="PDV.qpKeyDown(event,'preco')">
-        </div>
-      </div>
-      <div style="display:flex;gap:8px;padding:0 16px 10px">
-        <button class="btn btn-ghost btn-sm" style="flex:1" onclick="PDV.fecharQtyPanel()">ESC · Cancelar</button>
-        <button class="btn btn-primary" style="flex:2" onclick="PDV.confirmarQtyPreco()">↵ Enter · Adicionar ao Carrinho</button>
-      </div>
-    </div>
-
-    <!-- Cliente selecionado -->
+${_qtyPanelHtml()}    <!-- Cliente selecionado -->
     <div class="pdv-client-bar" id="pdv-client-bar">
       <span class="text-muted" style="font-size:12px">👤 Sem cliente</span>
       <button class="btn btn-ghost btn-sm" onclick="PDV.openClientSearch()">+ Selecionar</button>
@@ -163,35 +136,7 @@ const PDV = (() => {
       <div id="pdv-produto-img-nome" style="font-size:11px;color:var(--text3);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
     </div>
 
-    <div class="pdv-totals" id="pdv-totals">
-      <div class="pdv-total-row">
-        <span>Subtotal</span>
-        <span id="pdv-subtotal">R$ 0,00</span>
-      </div>
-      ${podePermissao('dar_desconto_pdv') ? `
-      <div class="pdv-total-row discount-row">
-        <span>Desconto</span>
-        <div class="flex gap-8">
-          <input class="input" id="pdv-desconto" type="number" min="0" step="0.01"
-            value="0" style="width:70px;padding:4px 8px;font-size:13px"
-            oninput="PDV.updateTotals()">
-          <select class="input" id="pdv-desconto-tipo" style="width:56px;padding:4px 6px;font-size:12px"
-            onchange="PDV.updateTotals()">
-            <option value="valor">R$</option>
-            <option value="pct">%</option>
-          </select>
-        </div>
-      </div>` : `<input type="hidden" id="pdv-desconto" value="0"><input type="hidden" id="pdv-desconto-tipo" value="valor">`}
-      <div class="divider"></div>
-      <div class="pdv-total-row total-final">
-        <span>TOTAL</span>
-        <span id="pdv-total" class="text-accent font-syne">R$ 0,00</span>
-      </div>
-      <div id="pdv-incentivo-total" style="display:none;margin-top:6px;font-size:12px;font-weight:600;color:#b45309;text-align:right"></div>
-      <div id="pdv-promo-resumo" style="display:none;margin-top:8px;padding:8px 10px;background:var(--accent-bg);border:1px solid var(--border2);border-radius:8px;font-size:11px;line-height:1.6"></div>
-    </div>
-
-    <!-- Saúde da Venda (visível quando há itens no carrinho) -->
+${_totaisHtml()}    <!-- Saúde da Venda (visível quando há itens no carrinho) -->
     <div id="pdv-saude-wrap" style="display:none;overflow-y:auto;flex-shrink:0"></div>
 
     <!-- Dica de atalhos (visível quando carrinho vazio) -->
@@ -249,7 +194,77 @@ const PDV = (() => {
   </div>
 </div>
 
-<style>
+${_estiloPdv()}`;
+  }
+
+  // Pedaços que as duas caras do caixa (completa e simples) usam iguais —
+  // os mesmos ids, para a lógica de carrinho, busca e pagamento servir às duas.
+  function _qtyPanelHtml() {
+    return `    <!-- Painel de confirmação Qty/Preço -->
+    <div id="pdv-qty-panel" style="display:none;flex-direction:column;gap:0;flex-shrink:0;border-bottom:1px solid var(--border);background:var(--bg2)">
+      <div style="padding:10px 16px 0">
+        <div id="qp-nome" style="font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
+        <div id="qp-info" style="font-size:11px;color:var(--text3);margin-top:2px"></div>
+        <div id="qp-promo" style="display:none;font-size:11px;font-weight:600;color:var(--accent);margin-top:4px;padding:4px 8px;background:var(--accent-bg);border-radius:6px"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 16px">
+        <div>
+          <label style="font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--text3);display:block;margin-bottom:4px">Quantidade</label>
+          <input class="input" id="qp-qty" type="number" min="0.001" step="1" value="1"
+            style="font-size:18px;font-weight:700;text-align:center"
+            onkeydown="PDV.qpKeyDown(event,'qty')">
+        </div>
+        <div>
+          <label style="font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--text3);display:block;margin-bottom:4px">Preço Unit. (R$)</label>
+          <input class="input" id="qp-preco" type="number" min="0" step="0.01"
+            style="font-size:18px;font-weight:700;text-align:center;${podePermissao('alterar_preco_venda') ? '' : 'opacity:.45;pointer-events:none'}"
+            ${podePermissao('alterar_preco_venda') ? '' : 'readonly'}
+            onkeydown="PDV.qpKeyDown(event,'preco')">
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;padding:0 16px 10px">
+        <button class="btn btn-ghost btn-sm" style="flex:1" onclick="PDV.fecharQtyPanel()">ESC · Cancelar</button>
+        <button class="btn btn-primary" style="flex:2" onclick="PDV.confirmarQtyPreco()">↵ Enter · Adicionar ao Carrinho</button>
+      </div>
+    </div>
+
+`;
+  }
+
+  function _totaisHtml() {
+    return `    <div class="pdv-totals" id="pdv-totals">
+      <div class="pdv-total-row">
+        <span>Subtotal</span>
+        <span id="pdv-subtotal">R$ 0,00</span>
+      </div>
+      ${podePermissao('dar_desconto_pdv') ? `
+      <div class="pdv-total-row discount-row">
+        <span>Desconto</span>
+        <div class="flex gap-8">
+          <input class="input" id="pdv-desconto" type="number" min="0" step="0.01"
+            value="0" style="width:70px;padding:4px 8px;font-size:13px"
+            oninput="PDV.updateTotals()">
+          <select class="input" id="pdv-desconto-tipo" style="width:56px;padding:4px 6px;font-size:12px"
+            onchange="PDV.updateTotals()">
+            <option value="valor">R$</option>
+            <option value="pct">%</option>
+          </select>
+        </div>
+      </div>` : `<input type="hidden" id="pdv-desconto" value="0"><input type="hidden" id="pdv-desconto-tipo" value="valor">`}
+      <div class="divider"></div>
+      <div class="pdv-total-row total-final">
+        <span>TOTAL</span>
+        <span id="pdv-total" class="text-accent font-syne">R$ 0,00</span>
+      </div>
+      <div id="pdv-incentivo-total" style="display:none;margin-top:6px;font-size:12px;font-weight:600;color:#b45309;text-align:right"></div>
+      <div id="pdv-promo-resumo" style="display:none;margin-top:8px;padding:8px 10px;background:var(--accent-bg);border:1px solid var(--border2);border-radius:8px;font-size:11px;line-height:1.6"></div>
+    </div>
+
+`;
+  }
+
+  function _estiloPdv() {
+    return `<style>
 .pdv-layout{display:grid;grid-template-columns:1fr 320px;height:100%;overflow:hidden}
 .pdv-left{display:flex;flex-direction:column;border-right:1px solid var(--border);overflow:hidden}
 .pdv-search-wrap{padding:16px 16px 0;position:relative;flex-shrink:0}
@@ -806,7 +821,8 @@ const PDV = (() => {
     document.getElementById('qp-info').textContent =
       `${produto.sku || ''} · Estoque: ${produto.estoque} · Preço tabela: R$ ${fmtMoney(produto.preco_venda)}`
       + (produto.localizacao ? ` · 📍 ${produto.localizacao}` : '');
-    document.getElementById('qp-qty').value = '1';
+    document.getElementById('qp-qty').value = _proximoDevolucao ? '-1' : '1';
+    _proximoDevolucao = false;
 
     const emPromo = promocaoVigente(produto);
     // O campo abre no preco de TABELA. Abrir no promocional ja entregava o
@@ -1416,6 +1432,7 @@ ${lista.length > 6 ? `<input class="input" id="inc-filtro" placeholder="Filtrar 
     const el = document.getElementById('pdv-cart');
     if (!el) return;
     renderSugestoes();
+    if (window.MODO_SIMPLES) { _renderCartSimples(el); _atualizarBadgeEntregas(); return; }
     if (cart.length === 0) {
       el.innerHTML = `<div class="empty-state" style="padding:30px 0">
         <div class="icon">🛒</div><h3>Carrinho vazio</h3>
@@ -2140,7 +2157,9 @@ ${podeDesconto ? `
     // Label do botão indica devolução quando negativo
     if (btn) {
       btn.disabled = cart.length === 0;
-      btn.textContent = negativo ? 'F9 — Devolver' : 'F9 — Finalizar';
+      btn.textContent = window.MODO_SIMPLES
+        ? (negativo ? 'Devolver · F10' : 'Finalizar venda · F10')
+        : (negativo ? 'F9 — Devolver' : 'F9 — Finalizar');
     }
     const btnOrc = document.getElementById('btn-orc');
     if (btnOrc) btnOrc.disabled = cart.length === 0;
@@ -2478,7 +2497,7 @@ ${selectedClient && creditoClienteDisponivel > 0 ? `
       }
     }
     document.querySelectorAll('.pay-opt').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
+    btn?.classList.add('active');
     // Trocar de forma zera a parcela e a divisao: 3x escolhido no credito
     // nao pode sobreviver a uma troca para debito e ir parar na venda, e
     // partes somadas no Misto nao podem sobrar numa venda de forma unica.
@@ -2952,7 +2971,19 @@ ${aviso}
   }
 
   // Etapa 3: modal do código do vendedor
-  function _abrirModalVendedor() {
+  // VENDEDOR OBRIGATÓRIO? No caixa completo, sim, a menos que a loja
+  // desligue. No modo simples (mercearia: quem vende é quem está no caixa),
+  // só se a loja ligar de propósito.
+  async function _exigeVendedor() {
+    const v = await window.pdv.config.get('config.exigir_vendedor');
+    return window.MODO_SIMPLES ? v === true : v !== false;
+  }
+
+  async function _abrirModalVendedor() {
+    if (window.MODO_SIMPLES && !vendedorAtual && !(await _exigeVendedor())) {
+      _finalizarComVendedor();
+      return;
+    }
     const ultimoCodigo = vendedorAtual?.codigo || '';
     Modal.open(`
 <div style="text-align:center;margin-bottom:20px">
@@ -3028,7 +3059,7 @@ ${aviso}
 
   async function _finalizarComVendedorReal() {
     const codigo = document.getElementById('modal-vendedor-codigo')?.value?.trim();
-    const exigirVendedor = await window.pdv.config.get('config.exigir_vendedor') !== false;
+    const exigirVendedor = await _exigeVendedor();
 
     if (codigo && !vendedorAtual) {
       await _validarVendedor();
@@ -3554,6 +3585,7 @@ ${aviso}
     renderSugestoes();
     Modal.close();
     _avisarCreditoDoCliente(c);
+    if (window.MODO_SIMPLES && _fiadoPendente) setTimeout(() => _pagarSimples('fiado'), 150);
   }
 
   // O CRÉDITO DO CLIENTE NA HORA EM QUE ELE É ESCOLHIDO. Primeiro o servidor
@@ -3702,6 +3734,8 @@ ${aviso}
       const tag = e.target.tagName;
       const emInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
+      if (_teclaSimples(e, modalAberto)) return;
+
       // ── F2: foco na busca ──────────────────────────────────────
       if (e.key === 'F2') {
         e.preventDefault();
@@ -3798,6 +3832,13 @@ ${aviso}
         const devMap = { '1': 'credito', '2': 'dinheiro', '3': 'pix', '4': 'debito', '5': 'credito_cartao' };
         if (devMap[e.key]) { e.preventDefault(); PDV._selectDevolucao(devMap[e.key]); return; }
         if (e.key === 'Enter') { e.preventDefault(); PDV._confirmarDevolucao(); return; }
+      }
+
+      // ── Enter na janela de pagamento do modo simples = confirmar
+      if (modalAberto && e.key === 'Enter' && document.getElementById('ps-dlg')) {
+        e.preventDefault();
+        PDV._confirmarSimples();
+        return;
       }
 
       // ── Atalhos numéricos no modal de pagamento (1-6) ─────────
@@ -4025,6 +4066,11 @@ ${aviso}
     if (Array.isArray(termometro?.promo_formas) && termometro.promo_formas.length) {
       formasAvista = termometro.promo_formas;
     }
+    if (window.MODO_SIMPLES) {
+      _carregarBotoesSimples();
+      renderCart();
+      updateTotals();
+    }
     // Restaurar carrinho se houver itens da sessão anterior
     if (cart.length > 0) {
       renderCart();
@@ -4032,7 +4078,434 @@ ${aviso}
     }
   }
 
-  return { render, init, onSearch, onSearchKey, _abrirModalFaltaPDV, _confirmarFaltaPDV, _setTipoFalta,
+  // ══════════════════════════════════════════════════════════════════
+  // CAIXA SIMPLES (plano Básico, 1.29)
+  //
+  // A mesma venda do caixa completo com outra cara: busca grande, carrinho em
+  // tabela, botões de produto (os do dono + os mais vendidos, e um grupo por
+  // categoria), e quatro formas de pagamento nas teclas F1–F4. Tudo o que
+  // grava — carrinho, promoção, saúde da venda, limite do fiado, crédito,
+  // finalização — é o código de sempre: os ids da tela são os mesmos.
+  // ══════════════════════════════════════════════════════════════════
+
+  let _simplesForma = 'dinheiro';   // forma acesa no painel
+  let _simplesBotoes = { meus: [], grupos: [] };
+  let _simplesGrupo = null;         // null = "Mais vendidos"; texto = categoria
+  let _simplesProdutos = [];        // os botões que estão na tela
+  let _proximoDevolucao = false;    // "Devolução" → o próximo produto entra negativo
+  let _fiadoPendente = false;       // Fiado sem cliente → escolhe e continua
+
+  function renderSimples() {
+    const formas = CaixaSimples.FORMAS;
+    const podeDesconto = podePermissao('dar_desconto_pdv');
+    return `
+<div class="ps-layout">
+  <div class="ps-esq">
+    <div class="pdv-espera-bar" id="pdv-espera-bar" style="display:none"></div>
+    <div class="pdv-search-wrap ps-busca-wrap">
+      <input class="input ps-busca" id="pdv-search"
+        placeholder="🔍  Bipe o código de barras ou digite o nome do produto"
+        oninput="PDV.onSearch(this.value)"
+        onkeydown="PDV.onSearchKey(event)"
+        autocomplete="off" autofocus>
+      <div class="pdv-search-results" id="pdv-results" style="display:none"></div>
+    </div>
+${_qtyPanelHtml()}
+    <div class="pdv-client-bar" id="pdv-client-bar">
+      <span class="text-muted" style="font-size:12px">👤 Sem cliente</span>
+      <button class="btn btn-ghost btn-sm" onclick="PDV.openClientSearch()">+ Selecionar</button>
+    </div>
+    <div id="pdv-edicao-banner" style="display:none"><span id="pdv-edicao-label"></span></div>
+    <div id="pdv-entrega-badge" style="display:none"></div>
+
+    <div class="ps-cart-head"><span>Produto</span><span>Qtd.</span><span>Preço</span><span>Total</span><span></span></div>
+    <div class="pdv-cart ps-cart" id="pdv-cart"></div>
+    <div id="pdv-sugestoes-wrap" style="display:none"></div>
+
+    <div class="ps-botoes">
+      <div class="ps-grupos" id="ps-grupos"></div>
+      <div class="ps-grade" id="ps-grade"></div>
+    </div>
+  </div>
+
+  <div class="ps-dir">
+    <div class="ps-total-box" id="pdv-totals">
+      <div class="ps-total-rot">TOTAL DA COMPRA</div>
+      <div class="ps-total" id="pdv-total">R$ 0,00</div>
+      <div class="ps-sub">Subtotal <span id="pdv-subtotal">R$ 0,00</span></div>
+      <div class="ps-desc" id="ps-desc-row" style="display:none">
+        <span>Desconto</span>
+        <input class="input" id="pdv-desconto" type="number" min="0" step="0.01" value="0" oninput="PDV.updateTotals()">
+        <select class="input" id="pdv-desconto-tipo" onchange="PDV.updateTotals()">
+          <option value="valor">R$</option><option value="pct">%</option>
+        </select>
+      </div>
+      <div id="pdv-incentivo-total" style="display:none"></div>
+    </div>
+    <div id="pdv-promo-resumo" style="display:none;margin:0 16px 8px;padding:8px 10px;background:var(--accent-bg);border:1px solid var(--border2);border-radius:8px;font-size:12px;line-height:1.6"></div>
+    <div id="pdv-saude-wrap" style="display:none;overflow-y:auto;flex-shrink:0;max-height:120px"></div>
+
+    <div class="ps-pergunta">Como o cliente vai pagar?</div>
+    <div class="ps-formas">
+      ${formas.map(f => `
+      <button class="ps-forma ps-forma-${f.chave} ${f.chave === _simplesForma ? 'ativa' : ''}" data-forma="${f.chave}"
+        onclick="PDV._pagarSimples('${f.chave}')">
+        <span class="ps-forma-ico">${f.icone}</span>
+        <span class="ps-forma-rot">${f.rotulo}</span>
+        <span class="ps-tecla">${f.tecla}</span>
+      </button>`).join('')}
+    </div>
+    <div class="ps-acoes">
+      ${podeDesconto ? `<button class="btn btn-ghost" onclick="PDV._descontoSimples()">🏷️ Dar desconto</button>` : ''}
+      <button class="btn btn-ghost" onclick="PDV._devolucaoSimples()">↩️ Devolução</button>
+      <button class="btn btn-ghost" onclick="PDV.clearCart()" title="F8">🗑️ Limpar</button>
+    </div>
+    <div class="ps-final">
+      <button class="ps-finalizar" id="btn-finalizar" onclick="PDV._pagarSimples()" disabled>Finalizar venda · F10</button>
+    </div>
+  </div>
+</div>
+${_estiloPdv()}
+${_estiloSimples()}`;
+  }
+
+  function _estiloSimples() {
+    return `<style>
+.ps-layout{display:grid;grid-template-columns:1fr minmax(320px,400px);height:100%;overflow:hidden;background:#F4F6F8}
+.ps-esq{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:14px 16px 12px;gap:10px}
+.ps-busca-wrap{padding:0 !important;border:none !important;background:none !important}
+.ps-busca{height:64px;font-size:20px !important;border:2px solid #1D4ED8 !important;border-radius:12px !important;background:#fff !important;padding:0 18px !important}
+.ps-esq .pdv-client-bar{border-radius:10px;background:#fff;border:1px solid var(--border)}
+.ps-cart-head{display:grid;grid-template-columns:1fr 130px 90px 100px 36px;gap:8px;padding:0 12px;font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px}
+.ps-cart{flex:1;min-height:120px;overflow-y:auto;background:#fff;border:1px solid var(--border);border-radius:12px;padding:0 !important}
+.ps-linha{display:grid;grid-template-columns:1fr 130px 90px 100px 36px;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--border);font-size:15px;cursor:pointer}
+.ps-linha:hover{background:#F8FAFC}
+.ps-linha .ps-nome{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ps-linha .ps-qtd{display:flex;align-items:center;gap:6px}
+.ps-linha .ps-qtd b{min-width:38px;text-align:center}
+.ps-linha .ps-tot{font-weight:700;text-align:right}
+.ps-linha.dev{color:var(--red)}
+.ps-vazio{padding:28px 0;text-align:center;color:var(--text3);font-size:14px}
+.ps-botoes{flex-shrink:0;background:#fff;border:1px solid var(--border);border-radius:12px;padding:10px}
+.ps-grupos{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center}
+.ps-grupo{border:1px solid var(--border2);background:#fff;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;cursor:pointer;color:var(--text2)}
+.ps-grupo.ativo{background:#0F172A;border-color:#0F172A;color:#fff}
+.ps-escolher{margin-left:auto;border:none;background:none;color:#1D4ED8;font-size:12px;font-weight:600;cursor:pointer}
+.ps-grade{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-height:212px;overflow-y:auto}
+.ps-prod{height:96px;border:1px solid var(--border2);border-radius:10px;background:#F8FAFC;cursor:pointer;display:flex;flex-direction:column;justify-content:space-between;padding:10px;text-align:left;font-family:inherit}
+.ps-prod:hover{border-color:#1D4ED8;background:#EFF6FF}
+.ps-prod .n{font-size:14px;font-weight:600;color:var(--text);line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ps-prod .p{font-size:15px;font-weight:800;color:#15803D}
+.ps-prod .p small{font-weight:500;color:var(--text3);font-size:11px}
+.ps-prod.fix{border-color:#93C5FD}
+.ps-dica{grid-column:1/-1;font-size:12px;color:var(--text3);padding:6px 2px}
+/* A saúde da venda continua calculando (prejuízo pede autorização), mas o
+   margem/lucro não fica na tela que o cliente vê do balcão. */
+.ps-dir #pdv-saude-wrap{display:none !important}
+.ps-dir{display:flex;flex-direction:column;background:#fff;border-left:1px solid var(--border);min-height:0;overflow-y:auto}
+.ps-total-box{margin:16px;padding:16px 18px;background:#0F172A;color:#fff;border-radius:14px}
+.ps-total-rot{font-size:11px;letter-spacing:1.5px;opacity:.7;font-weight:700}
+.ps-total{font-size:50px;font-weight:800;line-height:1.1;margin-top:4px;color:#fff !important}
+.ps-sub{font-size:12px;opacity:.7;margin-top:4px}
+.ps-desc{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:13px}
+.ps-desc .input{width:80px;padding:4px 8px;font-size:14px;background:#1E293B;color:#fff;border-color:#334155}
+.ps-desc select.input{width:60px}
+.ps-pergunta{padding:4px 16px 8px;font-size:14px;font-weight:700;color:var(--text)}
+.ps-formas{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 16px}
+.ps-forma{position:relative;height:84px;border-radius:12px;border:2px solid var(--border2);background:#fff;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-family:inherit}
+.ps-forma-ico{font-size:24px}
+.ps-forma-rot{font-size:16px;font-weight:700;color:var(--text)}
+.ps-tecla{position:absolute;top:6px;right:8px;font-size:10px;font-weight:700;color:var(--text3);font-family:monospace}
+.ps-forma-dinheiro.ativa{border-color:#15803D;background:#F0FDF4}
+.ps-forma-pix.ativa{border-color:#1D4ED8;background:#EFF6FF}
+.ps-forma-cartao.ativa{border-color:#475569;background:#F1F5F9}
+.ps-forma-fiado.ativa{border-color:#B45309;background:#FFF7ED}
+.ps-acoes{display:flex;gap:6px;padding:12px 16px 0;flex-wrap:wrap}
+.ps-acoes .btn{flex:1;justify-content:center}
+.ps-final{padding:12px 16px 16px;margin-top:auto}
+.ps-finalizar{width:100%;height:68px;border:none;border-radius:14px;background:#15803D;color:#fff;font-size:20px;font-weight:800;cursor:pointer;font-family:inherit}
+.ps-finalizar:disabled{opacity:.45;cursor:default}
+.ps-dlg-total{text-align:center;margin-bottom:14px}
+.ps-dlg-total div:first-child{font-size:12px;color:var(--text3);font-weight:700;letter-spacing:1px}
+.ps-dlg-total div:last-child{font-size:34px;font-weight:800}
+.ps-notas{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:10px 0}
+.ps-notas button{height:44px;border-radius:10px;border:1px solid var(--border2);background:#fff;font-size:14px;font-weight:700;cursor:pointer}
+.ps-notas button:hover{border-color:#15803D;background:#F0FDF4}
+.ps-troco{border-radius:14px;padding:14px;text-align:center;background:#F0FDF4;border:2px solid #15803D}
+.ps-troco div:first-child{font-size:12px;font-weight:700;color:#15803D;letter-spacing:1px}
+.ps-troco div:last-child{font-size:44px;font-weight:800;color:#15803D;line-height:1.1}
+.ps-troco.falta{background:#FEF2F2;border-color:#DC2626}
+.ps-troco.falta div{color:#DC2626 !important}
+.ps-cartao{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ps-cartao button{height:70px;border-radius:12px;border:2px solid var(--border2);background:#fff;font-size:17px;font-weight:700;cursor:pointer}
+.ps-cartao button.ativa{border-color:#1D4ED8;background:#EFF6FF;color:#1D4ED8}
+</style>`;
+  }
+
+  // ── Carrinho em tabela ───────────────────────────────────────────
+  function _renderCartSimples(el) {
+    if (cart.length === 0) {
+      el.innerHTML = `<div class="ps-vazio">🛒 Nenhum produto ainda — bipe, digite ou toque num botão abaixo</div>`;
+      return;
+    }
+    el.innerHTML = cart.map(item => `
+      <div class="ps-linha ${item.devolucao ? 'dev' : ''}"
+        ${!item.devolucao ? `onclick="PDV.abrirEditarItem('${item.produto_id}')" title="Toque para mudar quantidade ou preço"` : ''}>
+        <div class="ps-nome">${item.produto_nome}${item.devolucao ? ' <small>(devolução)</small>' : ''}${item.em_promocao && !item.preco_manual && !semPromocao ? ' <small style="color:var(--accent)">🏷️</small>' : ''}</div>
+        <div class="ps-qtd">
+          <button class="qty-btn" onclick="event.stopPropagation();PDV.changeQty('${item.produto_id}',-1)">−</button>
+          <b>${item.quantidade}</b>
+          <button class="qty-btn" onclick="event.stopPropagation();PDV.changeQty('${item.produto_id}',1)">+</button>
+        </div>
+        <div>R$ ${fmtMoney(item.preco_unitario)}</div>
+        <div class="ps-tot">R$ ${fmtMoney(item.total)}</div>
+        <button class="remove-btn" title="Tirar da compra" onclick="event.stopPropagation();PDV.removeItem('${item.produto_id}')">✕</button>
+      </div>`).join('');
+    el.scrollTop = el.scrollHeight;
+  }
+
+  // ── Botões de produto ────────────────────────────────────────────
+  async function _carregarBotoesSimples() {
+    const fixados = await window.pdv.config.get('simples.botoes') || [];
+    try {
+      _simplesBotoes = await window.pdv.produtos.botoesCaixa(fixados) || { meus: [], grupos: [] };
+    } catch (e) {
+      console.warn('[CaixaSimples] botões:', e.message);
+      _simplesBotoes = { meus: [], grupos: [] };
+    }
+    await _mostrarGrupoSimples(_simplesGrupo);
+  }
+
+  async function _mostrarGrupoSimples(grupo) {
+    _simplesGrupo = grupo || null;
+    if (_simplesGrupo && !_simplesBotoes.grupos.includes(_simplesGrupo)) _simplesGrupo = null;
+    _simplesProdutos = _simplesGrupo
+      ? await window.pdv.produtos.daCategoria(_simplesGrupo).catch(() => [])
+      : _simplesBotoes.meus;
+    const elG = document.getElementById('ps-grupos');
+    const elP = document.getElementById('ps-grade');
+    if (!elG || !elP) return;
+    const pill = (rotulo, idx) => `<button class="ps-grupo ${(_simplesBotoes.grupos[idx] || null) === _simplesGrupo ? 'ativo' : ''}"
+      onclick="PDV._grupoSimples(${idx})">${rotulo}</button>`;
+    elG.innerHTML = pill('⭐ Mais vendidos', -1)
+      + _simplesBotoes.grupos.map((g, i) => pill(_esc(g), i)).join('')
+      + `<button class="ps-escolher" onclick="PDV._escolherBotoesSimples()">✏️ Escolher botões</button>`;
+    if (_simplesProdutos.length === 0) {
+      elP.innerHTML = `<div class="ps-dica">${_simplesGrupo
+        ? 'Nenhum produto neste grupo.'
+        : 'Os produtos que mais saem aparecem aqui sozinhos depois das primeiras vendas. Para escolher os seus, toque em “Escolher botões”.'}</div>`;
+      return;
+    }
+    const temPeso = _simplesProdutos.some(p => CaixaSimples.ehPorPeso(p));
+    elP.innerHTML = _simplesProdutos.map((p, i) => {
+      const un = CaixaSimples.ehPorPeso(p) ? ` <small>/ ${_esc(String(p.unidade || 'kg').toLowerCase())}</small>` : '';
+      return `<button class="ps-prod ${p.fixado ? 'fix' : ''}" onclick="PDV._tocarProdutoSimples(${i})" title="${_esc(p.nome)}">
+        <span class="n">${_esc(p.nome)}</span>
+        <span class="p">R$ ${fmtMoney(p.preco_venda)}${un}</span>
+      </button>`;
+    }).join('') + (temPeso ? `<div class="ps-dica">⚖️ Produto vendido por peso: toque e digite o peso (ex.: 0,350).</div>` : '');
+  }
+
+  function _esc(t) {
+    return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  async function _tocarProdutoSimples(i) {
+    const p = _simplesProdutos[i];
+    if (!p) return;
+    // O botão guarda o produto de quando a grade foi montada; o estoque e o
+    // preço valem os de agora.
+    const produto = await window.pdv.produtos.getById(p.id).catch(() => null) || p;
+    selecionarProduto(produto);
+    // Por peso ou devolução: o operador digita. O resto entra com 1 na hora.
+    if (CaixaSimples.ehPorPeso(produto) || Number(document.getElementById('qp-qty')?.value) < 0) return;
+    await confirmarQtyPreco();
+  }
+
+  async function _escolherBotoesSimples(busca) {
+    const fixados = await window.pdv.config.get('simples.botoes') || [];
+    const lista = await window.pdv.produtos.buscar(busca || '').catch(() => []);
+    const marcado = new Set(fixados);
+    Modal.open(`
+<div style="font-size:13px;color:var(--text2);margin-bottom:10px">
+  Toque nos produtos que devem ter botão no caixa (até 24). Os mais vendidos completam o resto sozinhos.
+</div>
+<input class="input" id="ps-escolher-busca" placeholder="🔍 Procurar produto" value="${_esc(busca || '')}"
+  onkeydown="if(event.key==='Enter')PDV._escolherBotoesSimples(this.value)" style="margin-bottom:10px">
+<div style="max-height:46vh;overflow-y:auto;border:1px solid var(--border);border-radius:8px">
+  ${lista.slice(0, 60).map(p => `
+  <label style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);cursor:pointer">
+    <input type="checkbox" ${marcado.has(p.id) ? 'checked' : ''} onchange="PDV._alternarBotaoSimples('${p.id}', this)" style="width:18px;height:18px">
+    <span style="flex:1">${_esc(p.nome)}</span>
+    <span style="color:var(--text3)">R$ ${fmtMoney(p.preco_venda)}</span>
+  </label>`).join('') || '<div style="padding:16px;color:var(--text3)">Nenhum produto encontrado.</div>'}
+</div>
+<div style="font-size:12px;color:var(--text3);margin-top:8px">${fixados.length} de 24 escolhidos</div>
+<div class="modal-actions">
+  <button class="btn btn-primary" onclick="Modal.close();PDV._grupoSimples(-1)">Pronto</button>
+</div>`, 'Botões do caixa');
+    setTimeout(() => document.getElementById('ps-escolher-busca')?.focus(), 60);
+  }
+
+  async function _alternarBotaoSimples(id, chk) {
+    const antes = await window.pdv.config.get('simples.botoes') || [];
+    const depois = CaixaSimples.alternarBotao(antes, id);
+    if (chk && chk.checked && !depois.includes(id)) {
+      chk.checked = false;
+      Toast.show('Já tem 24 botões escolhidos — tire um para pôr outro', 'warning');
+      return;
+    }
+    await window.pdv.config.set('simples.botoes', depois);
+    _carregarBotoesSimples();
+  }
+
+  // ── Desconto e devolução ─────────────────────────────────────────
+  function _descontoSimples() {
+    const row = document.getElementById('ps-desc-row');
+    if (!row) return;
+    row.style.display = 'flex';
+    const inp = document.getElementById('pdv-desconto');
+    if (inp) { inp.focus(); inp.select(); }
+  }
+
+  function _devolucaoSimples() {
+    _proximoDevolucao = true;
+    Toast.show('Devolução: bipe ou escolha o produto que o cliente está trazendo', 'info');
+    const s = document.getElementById('pdv-search');
+    if (s) { s.focus(); s.select(); }
+  }
+
+  // ── Pagamento ────────────────────────────────────────────────────
+  function _acenderFormaSimples(chave) {
+    _simplesForma = chave;
+    document.querySelectorAll('.ps-forma').forEach(b => b.classList.toggle('ativa', b.dataset.forma === chave));
+  }
+
+  async function _pagarSimples(chave) {
+    if (cart.length === 0) { Toast.show('Nenhum produto na compra ainda', 'warning'); return; }
+    const f = CaixaSimples.formaPorChave(chave || _simplesForma) || CaixaSimples.FORMAS[0];
+    _acenderFormaSimples(f.chave);
+    // Devolução (total negativo) e entrega seguem a janela de sempre.
+    if (getTotal() < 0 || _itensParaEntrega().length > 0) { await abrirPagamento(); return; }
+
+    if (f.chave === 'fiado' && !selectedClient) {
+      _fiadoPendente = true;
+      Toast.show('Fiado: escolha o cliente', 'info');
+      openClientSearch();
+      return;
+    }
+    _fiadoPendente = false;
+    _selectPay(f.chave === 'cartao' ? (payMethod === 'credito' ? 'credito' : 'debito') : f.forma, null);
+    _abrirJanelaSimples(f);
+  }
+
+  function _abrirJanelaSimples(f) {
+    const total = getTotal();
+    const cabeca = `<div class="ps-dlg-total" id="ps-dlg"><div>TOTAL</div><div>R$ ${fmtMoney(total)}</div></div>`;
+    const botoes = `
+<div class="modal-actions">
+  <button class="btn btn-ghost btn-lg" onclick="Modal.close()">Voltar · Esc</button>
+  <button class="btn btn-primary btn-lg" style="background:#15803D;border-color:#15803D" onclick="PDV._confirmarSimples()">✓ Confirmar · Enter</button>
+</div>`;
+    let corpo = '';
+    if (f.chave === 'dinheiro') {
+      corpo = `
+<label class="form-label" style="font-size:14px">Quanto o cliente deu?</label>
+<input class="input" id="modal-valor-pago" type="number" step="0.01" min="0" value="${total.toFixed(2)}"
+  style="font-size:28px;font-weight:800;text-align:center;height:60px"
+  oninput="PDV._calcTrocoSimples()">
+<div class="ps-notas">
+  ${CaixaSimples.notasSugeridas(total).map((v, i) => `<button onclick="PDV._notaSimples(${v})">${i === 0 ? 'Exato' : 'R$ ' + fmtMoney(v).replace(/,00$/, '')}</button>`).join('')}
+</div>
+<div class="ps-troco" id="ps-troco"><div>TROCO</div><div id="ps-troco-valor">R$ 0,00</div></div>`;
+    } else if (f.chave === 'cartao') {
+      corpo = `
+<div style="font-size:14px;font-weight:600;margin-bottom:8px">Passou no débito ou no crédito?</div>
+<div class="ps-cartao">
+  <button data-cartao="debito" class="${payMethod === 'debito' ? 'ativa' : ''}" onclick="PDV._cartaoSimples('debito')">Débito</button>
+  <button data-cartao="credito" class="${payMethod === 'credito' ? 'ativa' : ''}" onclick="PDV._cartaoSimples('credito')">Crédito</button>
+</div>
+<div style="font-size:12px;color:var(--text3);margin-top:10px;text-align:center">Confirme depois que a maquininha aprovar.</div>`;
+    } else if (f.chave === 'pix') {
+      corpo = `<div style="font-size:14px;text-align:center;color:var(--text2)">Confirme quando o PIX cair na conta da loja.</div>`;
+    } else {
+      const emAberto = Math.max(0, Number(selectedClient?.saldo_devedor || 0));
+      const disponivel = Math.max(0, (selectedClient?.limite_credito || 0) - emAberto);
+      corpo = `
+<div style="border:2px solid #B45309;background:#FFF7ED;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.6">
+  <div style="font-weight:700;font-size:16px">📒 ${_esc(selectedClient?.nome || '')}</div>
+  <div>Já deve: <b>R$ ${fmtMoney(emAberto)}</b></div>
+  <div>Pode comprar até: <b style="color:${disponivel >= total ? '#15803D' : '#DC2626'}">R$ ${fmtMoney(disponivel)}</b></div>
+  <div style="margin-top:6px">Vai ficar devendo: <b>R$ ${fmtMoney(emAberto + total)}</b></div>
+</div>`;
+    }
+    Modal.open(cabeca + corpo + botoes, f.rotulo);
+    if (f.chave === 'dinheiro') {
+      _calcTrocoSimples();
+      setTimeout(() => { const i = document.getElementById('modal-valor-pago'); if (i) { i.focus(); i.select(); } }, 60);
+    } else {
+      document.activeElement?.blur?.();
+    }
+  }
+
+  function _calcTrocoSimples() {
+    const total = getTotal();
+    const v = parseFloat(document.getElementById('modal-valor-pago')?.value || 0);
+    const t = CaixaSimples.troco(total, v);
+    const box = document.getElementById('ps-troco');
+    const el = document.getElementById('ps-troco-valor');
+    if (!box || !el) return;
+    box.classList.toggle('falta', t < 0);
+    box.firstElementChild.textContent = t < 0 ? 'FALTA' : 'TROCO';
+    el.textContent = `R$ ${fmtMoney(Math.abs(t))}`;
+  }
+
+  function _notaSimples(v) {
+    const i = document.getElementById('modal-valor-pago');
+    if (i) i.value = Number(v).toFixed(2);
+    _calcTrocoSimples();
+  }
+
+  function _cartaoSimples(forma) {
+    _selectPay(forma, null);
+    document.querySelectorAll('[data-cartao]').forEach(b => b.classList.toggle('ativa', b.dataset.cartao === forma));
+  }
+
+  async function _confirmarSimples() {
+    if (payMethod === 'dinheiro') {
+      const v = parseFloat(document.getElementById('modal-valor-pago')?.value || 0);
+      if (CaixaSimples.troco(getTotal(), v) < 0) {
+        Toast.show('O valor recebido é menor que o total', 'warning');
+        document.getElementById('modal-valor-pago')?.focus();
+        return;
+      }
+    }
+    await _confirmarPagamento();
+  }
+
+  // Tecla do modo simples: F1–F4 formas, F10 finaliza. Devolve true se tratou.
+  function _teclaSimples(e, modalAberto) {
+    if (!window.MODO_SIMPLES) return false;
+    const f = CaixaSimples.formaPorTecla(e.key);
+    if (f) {
+      e.preventDefault();
+      if (!modalAberto) _pagarSimples(f.chave);
+      return true;
+    }
+    if (e.key === 'F10') {
+      e.preventDefault();
+      if (!modalAberto) _pagarSimples();
+      return true;
+    }
+    return false;
+  }
+
+  function _grupoSimples(idx) { return _mostrarGrupoSimples(_simplesBotoes.grupos[idx] || null); }
+
+  return { _pagarSimples, _confirmarSimples, _calcTrocoSimples, _notaSimples, _cartaoSimples,
+    _tocarProdutoSimples, _grupoSimples, _escolherBotoesSimples, _alternarBotaoSimples,
+    _descontoSimples, _devolucaoSimples,
+    render, init, onSearch, onSearchKey, _abrirModalFaltaPDV, _confirmarFaltaPDV, _setTipoFalta,
     _fecharFaltaPDV,
     selecionarProduto, fecharQtyPanel, qpKeyDown, confirmarQtyPreco,
     addToCart, changeQty, removeItem, clearCart, _confirmarLimparCarrinho, adicionarSugestao,

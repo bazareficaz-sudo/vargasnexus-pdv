@@ -905,6 +905,16 @@ async function sincronizarConfigTelaCliente() {
   } catch (e) { console.warn('[ConfigTelaCliente]', e.message); return undefined; }
 }
 
+// Plano da loja (1.29): no plano Básico o caixa troca de cara (modo simples).
+// undefined = não deu para ler (sem rede, servidor antigo): mantém o que há.
+async function sincronizarPlanoTerminal() {
+  try {
+    const d = await _lerDados('plano_terminal');
+    if (!d || typeof d !== 'object' || !('modo_simples' in d)) return undefined;
+    return { modoSimples: d.modo_simples === true, plano: typeof d.plano === 'string' ? d.plano : null };
+  } catch (e) { console.warn('[PlanoTerminal]', e.message); return undefined; }
+}
+
 async function sincronizarConfigTermometro() {
   try {
     return (await _lerDados('saude_config')).saude_config || null;
@@ -1224,6 +1234,7 @@ module.exports = {
   sincronizarConfigTermometro,
   sincronizarConfigBalanca,
   sincronizarConfigTelaCliente,
+  sincronizarPlanoTerminal,
   sincronizarEnderecosProdutos,
   atualizarUrlImpressao,
   buscarUrlImpressao,

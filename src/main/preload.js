@@ -64,6 +64,8 @@ contextBridge.exposeInMainWorld('pdv', {
     // O Compre Junto devolve so ids; o catalogo local completa o resto.
     porRemoteIds: (ids) => ipcRenderer.invoke('produtos:porRemoteIds', ids),
     total: () => ipcRenderer.invoke('produtos:total'),
+    botoesCaixa: (fixados) => ipcRenderer.invoke('produtos:botoesCaixa', fixados),
+    daCategoria: (categoria) => ipcRenderer.invoke('produtos:daCategoria', categoria),
     salvar: (p) => ipcRenderer.invoke('produtos:salvar', p),
     atualizar: (id, dados) => ipcRenderer.invoke('produtos:atualizar', id, dados),
   },

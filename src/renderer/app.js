@@ -35,6 +35,7 @@ const App = (() => {
       const operaCaixa = podePermissao('abrir_caixa') || podePermissao('fechar_caixa');
       navCaixa.style.display = operaCaixa ? 'flex' : 'none';
     }
+    await aplicarModoSimples(await window.pdv.config.get('config.modo_simples') === true);
     _initApp();
     // Entra direto na Frente de Caixa — o launcher (tela de módulos) fica
     // disponível pelo botão ⬡ na barra de título, não é mais o ponto de
@@ -42,6 +43,47 @@ const App = (() => {
     document.getElementById('launcher-screen').style.display = 'none';
     document.getElementById('main-layout').style.display = 'flex';
     navigate('pdv');
+  }
+
+  // ─── Modo simples (plano Básico, 1.29) ───────────────────────
+  //
+  // O servidor diz o plano (sync → `config.modo_simples`). Ligado: tema
+  // claro, menu lateral vira quatro abas em cima (Vender, Fiado, Caixa do
+  // dia, Produtos) e a Config fica na engrenagem. O tema claro não é gravado
+  // em `config.tema`: desligar o modo devolve o tema que a loja escolheu.
+  async function aplicarModoSimples(ligado) {
+    const antes = window.MODO_SIMPLES === true;
+    window.MODO_SIMPLES = ligado === true;
+    document.body.classList.toggle('modo-simples', window.MODO_SIMPLES);
+    if (window.MODO_SIMPLES) document.documentElement.setAttribute('data-theme', 'light');
+    else if (antes) await Theme.load();
+
+    const abas = window.MODO_SIMPLES && typeof CaixaSimples !== 'undefined'
+      ? CaixaSimples.abas(podePermissao) : null;
+    document.querySelectorAll('#sidebar .nav-btn').forEach(b => {
+      const pagina = b.dataset.page;
+      const rotulo = b.querySelector('span:not(.nav-icon):not([id])');
+      if (rotulo && b.dataset.rotulo === undefined) b.dataset.rotulo = rotulo.textContent;
+      if (!abas) {
+        if (rotulo) rotulo.textContent = b.dataset.rotulo;
+        b.classList.remove('aba-simples-oculta');
+        return;
+      }
+      const aba = abas.find(x => x.pagina === pagina);
+      if (rotulo) rotulo.textContent = aba ? aba.rotulo : b.dataset.rotulo;
+      b.classList.toggle('aba-simples-oculta', !aba && pagina !== 'config');
+    });
+    return window.MODO_SIMPLES !== antes;
+  }
+
+  // Depois de cada sync: o plano pode ter mudado (primeiro login, troca de
+  // plano). Só redesenha a tela de venda se ela estiver aberta — o carrinho
+  // fica, ele vive no PDV e não na tela.
+  async function _conferirModoSimples() {
+    const mudou = await aplicarModoSimples(await window.pdv.config.get('config.modo_simples') === true);
+    if (!mudou) return;
+    const permitido = !window.MODO_SIMPLES || CaixaSimples.PAGINAS.includes(currentPage);
+    navigate(permitido ? currentPage : 'pdv');
   }
 
   function showLauncher() {
@@ -88,6 +130,7 @@ const App = (() => {
       config: 'Configurações', marketplace: 'Marketplace',
       caixa: 'Caixa'
     };
+    if (window.MODO_SIMPLES) Object.assign(titles, { pdv: 'Vender', carteira: 'Fiado', caixa: 'Caixa do dia' });
     document.getElementById('titlebar-page').textContent = titles[page] || '';
 
     // Renderizar página
@@ -208,6 +251,7 @@ const App = (() => {
     // Quando sync termina, recarregar config do SaudeVenda para pegar termômetro atualizado
     if (_syncEraAndamento && !status.em_andamento) {
       if (typeof SaudeVenda !== 'undefined') SaudeVenda.init();
+      _conferirModoSimples().catch(e => console.warn('[ModoSimples]', e.message));
     }
     _syncEraAndamento = status.em_andamento;
   }
@@ -249,7 +293,7 @@ const App = (() => {
     location.reload();
   }
 
-  return { init, navigate, syncNow, showApp, showLauncher, renderLogin, logout, atualizarBadgeFaltas };
+  return { init, navigate, syncNow, showApp, showLauncher, renderLogin, logout, atualizarBadgeFaltas, aplicarModoSimples };
 })();
 
 // ─── Toast ────────────────────────────────────────────────────────
