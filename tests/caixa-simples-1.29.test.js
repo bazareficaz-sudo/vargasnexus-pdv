@@ -13,7 +13,8 @@ const Module = require('node:module');
 // caixa completo, que não pode mudar.
 
 const CS = require('../src/renderer/lib/caixaSimples');
-const ler = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+// No Windows (CI) o checkout vem com CRLF: as buscas abaixo usam \n.
+const ler = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
 
 describe('regras do caixa simples', () => {
   test('quatro formas nas teclas F1–F4; Fiado é a Carteira', () => {
