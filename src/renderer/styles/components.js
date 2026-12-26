@@ -2567,6 +2567,18 @@ const Config = {
   <div><div class="page-title">Configurações</div></div>
 </div>
 <div style="padding:24px;max-width:560px;overflow:auto">
+  <div class="card" id="cfg-teste-card" style="margin-bottom:16px;display:none">
+    <div style="font-size:13px;font-weight:600;margin-bottom:8px">🧪 PDV de teste</div>
+    <div style="font-size:12px;color:var(--text2);line-height:1.5;margin-bottom:12px">
+      Abre uma segunda cópia do PDV neste computador, com login, produtos e vendas
+      <b>totalmente separados</b> deste caixa. Serve para testar outra empresa (ex.: o plano Básico)
+      sem mexer no caixa da loja. Pode ficar aberta ao lado deste.
+    </div>
+    <div class="flex gap-8">
+      <button class="btn btn-primary btn-sm" onclick="Config.abrirTeste()">Abrir PDV de teste</button>
+      <button class="btn btn-ghost btn-sm" onclick="Config.atalhoTeste()">Criar atalho na área de trabalho</button>
+    </div>
+  </div>
   <div class="card" style="margin-bottom:16px">
     <div style="font-size:13px;font-weight:600;margin-bottom:14px">🔌 Conexão Base44</div>
     <div class="form-group"><label class="form-label">App ID</label><input class="input" id="cfg-appid" placeholder="seu-app-id"></div>
@@ -2929,9 +2941,20 @@ const Config = {
 </div>`;
   },
 
+  async abrirTeste() {
+    const r = await window.pdv.app.abrirTeste();
+    Toast.show(r?.ok ? 'Abrindo o PDV de teste… (janela com a faixa laranja)' : (r?.erro || 'Não abriu'), r?.ok ? 'success' : 'error');
+  },
+
+  async atalhoTeste() {
+    const r = await window.pdv.app.atalhoTeste();
+    Toast.show(r?.ok ? 'Atalho "VargasNexus PDV (Teste)" criado na área de trabalho' : (r?.erro || 'Não criou o atalho'), r?.ok ? 'success' : 'error');
+  },
+
   async init() {
     const cfg = await window.pdv.config.getAll();
     const f = v => document.getElementById(v);
+    if (f('cfg-teste-card') && !window.PDV_TESTE && window.pdv.app.abrirTeste) f('cfg-teste-card').style.display = '';
     if (f('cfg-appid')) f('cfg-appid').value = cfg['config.app_id'] || '';
     if (f('cfg-terminal')) f('cfg-terminal').value = cfg['config.terminal_id'] || 'PDV-001';
     this.terminalCarregar();

@@ -284,6 +284,9 @@ contextBridge.exposeInMainWorld('pdv', {
   // App
   app: {
     version: () => ipcRenderer.invoke('app:version'),
+    perfil: () => ipcRenderer.invoke('app:perfil'),
+    abrirTeste: () => ipcRenderer.invoke('app:abrirTeste'),
+    atalhoTeste: () => ipcRenderer.invoke('app:atalhoTeste'),
     reload: () => ipcRenderer.invoke('app:reload'),
     minimize: () => ipcRenderer.invoke('app:minimize'),
     maximize: () => ipcRenderer.invoke('app:maximize'),

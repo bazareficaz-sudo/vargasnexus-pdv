@@ -115,7 +115,7 @@ describe('o tunel sobe com o CAIXA', () => {
   });
 
   test('o boot inicia o tunel junto com o servidor', () => {
-    const boot = MAIN.slice(MAIN.indexOf("if (store.get('config.print_server_ativo') === true) {"),
+    const boot = MAIN.slice(MAIN.indexOf("if (store.get('config.print_server_ativo') === true && !perfil.ehTeste) {"),
                             MAIN.indexOf("if (store.get('config.tela_cliente_ativa') === true)"));
     assert.ok(boot.length > 400, `boot=${boot.length}`);
     assert.match(boot, /printServer\.start\(porta\)/);
@@ -124,7 +124,7 @@ describe('o tunel sobe com o CAIXA', () => {
 
   test('SEM await — baixar o cloudflared nao pode segurar a tela', () => {
     // No primeiro uso sao ~30MB. A tela abriria depois do download.
-    const boot = MAIN.slice(MAIN.indexOf("if (store.get('config.print_server_ativo') === true) {"),
+    const boot = MAIN.slice(MAIN.indexOf("if (store.get('config.print_server_ativo') === true && !perfil.ehTeste) {"),
                             MAIN.indexOf("if (store.get('config.tela_cliente_ativa') === true)"));
     assert.doesNotMatch(boot, /await iniciarTunnel/);
     assert.match(boot, /\.catch\(/);
@@ -140,9 +140,9 @@ describe('o tunel sobe com o CAIXA', () => {
 
   test('so vale para quem é o servidor', () => {
     // Terminal de venda nao tem tunel a abrir.
-    const boot = MAIN.slice(MAIN.indexOf("if (store.get('config.print_server_ativo') === true) {"),
+    const boot = MAIN.slice(MAIN.indexOf("if (store.get('config.print_server_ativo') === true && !perfil.ehTeste) {"),
                             MAIN.indexOf("if (store.get('config.tela_cliente_ativa') === true)"));
-    const fora = MAIN.slice(0, MAIN.indexOf("if (store.get('config.print_server_ativo') === true) {"));
+    const fora = MAIN.slice(0, MAIN.indexOf("if (store.get('config.print_server_ativo') === true && !perfil.ehTeste) {"));
     assert.match(boot, /tunnel_auto/);
     assert.doesNotMatch(fora, /iniciarTunnel\(/);
   });
