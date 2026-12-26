@@ -4,9 +4,26 @@ const App = (() => {
 
   // ─── Init ────────────────────────────────────────────────────
   async function init() {
+    await _marcarPerfilTeste();
     // Sempre exigir login ao abrir o PDV
     renderLogin();
     return;
+  }
+
+  // PDV DE TESTE (1.30): a cópia com dados separados se anuncia em toda
+  // tela, para ninguém vender de verdade nela por engano.
+  async function _marcarPerfilTeste() {
+    const p = await window.pdv.app.perfil?.().catch(() => null);
+    window.PDV_TESTE = p?.teste === true;
+    if (!window.PDV_TESTE) return;
+    document.title = 'PDV DE TESTE — VargasNexus';
+    const faixa = document.createElement('div');
+    faixa.id = 'faixa-teste';
+    faixa.textContent = 'PDV DE TESTE · dados separados do caixa da loja';
+    faixa.style.cssText = 'position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:10000;'
+      + 'background:#B45309;color:#fff;font:700 12px/1 "DM Sans",sans-serif;letter-spacing:.5px;'
+      + 'padding:6px 14px;border-radius:0 0 8px 8px;pointer-events:none';
+    document.body.appendChild(faixa);
   }
 
   async function _initApp() {

@@ -1,5 +1,8 @@
-// Primeiro require de todos: liga o log em arquivo antes que qualquer outro
-// módulo escreva a primeira linha (ver log.js).
+// Antes de tudo: o PDV de teste troca a pasta de dados (ver perfil.js), e o
+// log, o banco e os stores leem essa pasta ao carregar.
+const perfil = require('./perfil');
+// Depois: liga o log em arquivo antes que qualquer outro módulo escreva a
+// primeira linha (ver log.js).
 require('./log');
 
 const { app, BrowserWindow, ipcMain, Menu, Tray, dialog, nativeTheme, shell, screen } = require('electron');
@@ -64,7 +67,7 @@ function createWindow() {
     _iniciarPollingPedidos();
     sync.startAutoSync(mainWindow);
     // Auto-iniciar servidor de impressão se configurado como CAIXA
-    if (store.get('config.print_server_ativo') === true) {
+    if (store.get('config.print_server_ativo') === true && !perfil.ehTeste) {
       const porta = store.get('config.print_server_porta') || 3001;
       printServer.start(porta);
 
@@ -86,7 +89,9 @@ function createWindow() {
     // se detectar um segundo monitor pela primeira vez, pergunta uma única
     // vez (config.tela_cliente_pergunta_feita evita perguntar de novo depois
     // de recusado — fica disponível pra ligar manualmente nas Configurações).
-    if (store.get('config.tela_cliente_ativa') === true) {
+    if (perfil.ehTeste) {
+      // PDV de teste: o segundo monitor é do caixa de verdade.
+    } else if (store.get('config.tela_cliente_ativa') === true) {
       abrirTelaCliente();
     } else if (screen.getAllDisplays().length > 1 && !store.get('config.tela_cliente_pergunta_feita')) {
       store.set('config.tela_cliente_pergunta_feita', true);
@@ -103,7 +108,7 @@ function createWindow() {
       }
     }
     // Atualização automática (só em produção — não no dev)
-    if (app.isPackaged) {
+    if (app.isPackaged && !perfil.ehTeste) {
       updater.init(mainWindow);
     }
   });
@@ -1399,6 +1404,40 @@ ipcMain.handle('update:install', () => updater.instalarAgora());
 
 // Sistema
 ipcMain.handle('app:version', () => app.getVersion());
+
+// ─── PDV de teste (1.30) ──────────────────────────────────────────
+ipcMain.handle('app:perfil', () => ({ teste: perfil.ehTeste }));
+
+function _argsDoTeste() {
+  // Instalado, o executável é o próprio programa; no desenvolvimento é o
+  // Electron, que precisa saber qual app abrir.
+  return app.isPackaged ? [perfil.ARG] : [app.getAppPath(), perfil.ARG];
+}
+
+ipcMain.handle('app:abrirTeste', () => {
+  if (perfil.ehTeste) return { ok: false, erro: 'Este já é o PDV de teste.' };
+  try {
+    const { spawn } = require('child_process');
+    spawn(process.execPath, _argsDoTeste(), { detached: true, stdio: 'ignore' }).unref();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, erro: e.message };
+  }
+});
+
+ipcMain.handle('app:atalhoTeste', () => {
+  if (process.platform !== 'win32') return { ok: false, erro: 'O atalho só é criado no Windows.' };
+  const destino = path.join(app.getPath('desktop'), 'VargasNexus PDV (Teste).lnk');
+  const args = _argsDoTeste().map(a => (/\s/.test(a) ? `"${a}"` : a)).join(' ');
+  const ok = shell.writeShortcutLink(destino, {
+    target: process.execPath,
+    args,
+    description: 'VargasNexus PDV — cópia de teste, com dados separados',
+    icon: process.execPath,
+    iconIndex: 0,
+  });
+  return ok ? { ok: true, caminho: destino } : { ok: false, erro: 'O Windows não deixou criar o atalho.' };
+});
 ipcMain.handle('app:openExternal', (_, url) => { shell.openExternal(url); return true; });
 ipcMain.handle('app:reload', () => mainWindow?.reload());
 ipcMain.handle('app:minimize', () => mainWindow?.minimize());
